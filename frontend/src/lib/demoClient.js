@@ -144,12 +144,13 @@ export function createDemoClient() {
     async checkIn(eventId, text) {
       await pause(400);
       const code = decodeDoorCode(text);
-      if (!code) throw new AppError('This is not a BlockFest door code.');
-      if (code.eventId !== eventId) throw new AppError(`This code is for event ${code.eventId}. This door is for event ${eventId}.`);
-      if (code.expiresAt <= nowSeconds()) throw new AppError('This code has expired. Ask the guest to refresh it.');
-      if (!challenges.delete(code.nonce)) throw new AppError('This code was already scanned. Ask the guest to refresh it.');
+      const refused = (message) => ({ status: 'refused', message });
+      if (!code) return refused('This is not a BlockFest door code.');
+      if (code.eventId !== eventId) return refused(`This code is for event ${code.eventId}. This door is for event ${eventId}.`);
+      if (code.expiresAt <= nowSeconds()) return refused('This code has expired. Ask the guest to refresh it.');
+      if (!challenges.delete(code.nonce)) return refused('This code was already scanned. Ask the guest to refresh it.');
       const ticket = tickets.find((t) => t.tokenId === code.tokenId);
-      if (!ticket || ticket.used) throw new AppError('This ticket has already been used.');
+      if (!ticket || ticket.used) return refused('This ticket has already been used.');
       ticket.used = true;
       return { status: 'admitted', tokenId: ticket.tokenId, eventName: find(ticket.eventId).name, tier: tierById(ticket.tierId).key, holder: code.holder };
     },

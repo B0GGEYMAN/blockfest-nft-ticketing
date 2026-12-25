@@ -158,6 +158,7 @@ input[type='range'] { width: 100%; height: 2rem; margin: 0; accent-color: var(--
 .door-code { display: grid; gap: 0.9rem; justify-items: center; padding: 1.75rem; background: var(--paper); text-align: center; }
 .door-code img { width: min(20rem, 100%); height: auto; image-rendering: pixelated; }
 .door-code progress { width: min(18rem, 100%); height: 0.6rem; accent-color: var(--rose); }
+.door-event { display: grid; gap: 0.75rem; align-content: start; min-height: 9rem; } /* keeps the buttons below in place while it loads */
 .scanner { display: grid; gap: 1rem; padding: 1rem; background: var(--paper); }
 .scanner video { width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--ink); }
 .verdict { display: grid; gap: 0.4rem; padding: 1.75rem; color: #fff; }

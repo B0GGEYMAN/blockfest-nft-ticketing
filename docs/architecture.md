@@ -90,7 +90,9 @@ sequenceDiagram
     API-->>S: Admit
 ```
 
-Staff open the door for one event (`#/door/<event id>`), from a link that the organiser copies on the Organise page. A code for any other event is refused with `wrong_event`.
+Staff open the door for one event (`#/door/<event id>`), from a link that the organiser copies on the Organise page. A code for any other event is refused with `wrong_event`. The scanner shows at once, while the event's name and organiser load.
+
+The page says "Do not admit" only when the server refused the guest. If the server was busy, failed or did not answer, it says "Not checked. Scan again."
 
 The nonce is used up only after every read has succeeded, so a network failure during the checks does not cost the guest their code. The relay signs the transaction itself, so its hash is known even if the node's reply to the submission is lost. The server then asks for the receipt every 2 seconds and ignores failed requests. If it has not seen the transaction mined after 45 seconds, the response is `pending` and the ticket stays locked for 10 minutes.
 

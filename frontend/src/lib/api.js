@@ -38,11 +38,10 @@ export async function request(method, path, { body, token, timeout = 60_000 } = 
     throw new AppError('The BlockFest server did not answer. Check your connection and try again.');
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    if (response.status === 401) signOut();
-    throw new AppError(data?.error?.message ?? `The BlockFest server answered with an error (${response.status}).`);
-  }
-  return data;
+  if (response.ok && data) return data;
+  if (response.status === 401) signOut();
+  const error = new AppError(data?.error?.message ?? `The BlockFest server gave no usable answer (${response.status}).`);
+  throw Object.assign(error, { status: response.status, code: data?.error?.code });
 }
 
 /** Request made on behalf of a wallet, signing in first if there is no current session for it. */

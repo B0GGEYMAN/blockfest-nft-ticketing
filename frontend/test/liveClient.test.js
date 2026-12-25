@@ -7,6 +7,7 @@ register('./stubs/hooks.js', import.meta.url);
 globalThis.ethereum = {};
 const { contract, nodes } = await import('ethers');
 const { createLiveClient } = await import('../src/lib/liveClient.js');
+const { AppError } = await import('../src/lib/errors.js');
 const { currentPrice } = await import('../src/lib/tickets.js');
 
 const client = createLiveClient();
@@ -234,6 +235,36 @@ test('a scan tells the server which event the door is for', async (t) => {
   });
   assert.equal((await client.checkIn('3', 'BF1.code')).status, 'admitted');
   assert.deepEqual(sent['/api/checkin/verify'], { eventId: '3', code: 'BF1.code' });
+});
+
+test('only an answer about the guest is a refusal', async (t) => {
+  let answer;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/nonce')) return Response.json({ nonce: 'n', message: 'm' });
+    if (url.endsWith('/auth/verify')) return Response.json({ address: `0x${'ab'.repeat(20)}`, token: 't', expiresAt: 9e9 });
+    return answer();
+  });
+  const failure = (status, code) => () => Response.json({ error: { code, message: `Text of ${code}` } }, { status });
+  for (const [status, code] of [[409, 'already_used'], [422, 'wrong_event'], [410, 'code_expired'], [403, 'not_holder']]) {
+    answer = failure(status, code);
+    assert.deepEqual(await client.checkIn('3', 'BF1.code'), { status: 'refused', message: `Text of ${code}` });
+  }
+  // Nobody checked these guests. The last three are a login page of the venue's Wi-Fi.
+  const unchecked = {
+    busy: failure(429, 'rate_limited'),
+    'server error': failure(500, 'internal'),
+    'chain error': failure(502, 'chain_rejected'),
+    'signed out': failure(401, 'sign_in_required'),
+    'another scan is running': failure(409, 'in_progress'),
+    'no answer': () => Promise.reject(new TypeError('fetch failed')),
+    'portal, 200': () => new Response('<html>Log in</html>'),
+    'portal, 403': () => new Response('<html>Log in</html>', { status: 403 }),
+    'portal, 511': () => new Response('<html>Log in</html>', { status: 511 }),
+  };
+  for (const [name, reply] of Object.entries(unchecked)) {
+    answer = reply;
+    await assert.rejects(client.checkIn('3', 'BF1.code'), (error) => error instanceof AppError && Boolean(error.message), name);
+  }
 });
 
 test("an event page shows the contract's price, because this device's clock may be wrong", async () => {

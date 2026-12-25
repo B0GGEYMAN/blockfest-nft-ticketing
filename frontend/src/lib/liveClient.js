@@ -238,7 +238,17 @@ export function createLiveClient() {
       const signature = await (await signer()).signTypedData(checkInDomain(config.chainId, config.contractAddress), CHECK_IN_TYPES, message);
       return { text: encodeDoorCode({ ...message, signature }), expiresAt };
     },
-    checkIn: async (eventId, code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { eventId, code }),
+    /** Check a guest in. Refusing the guest is a result; an error means that the code was not checked to the end. */
+    async checkIn(eventId, code) {
+      try {
+        return await signedRequest(await signer(), 'POST', '/api/checkin/verify', { eventId, code });
+      } catch (error) {
+        // Without a code, the answer did not come from our server: a venue's Wi-Fi can send its login page instead.
+        const refused = error.status < 500 && error.code && ![401, 429].includes(error.status) && error.code !== 'in_progress';
+        if (!refused) throw error;
+        return { status: 'refused', message: error.message };
+      }
+    },
 
     // ------------------------------------------------------------ organisers
     isOrganiser: async (account) => reader.hasRole(await reader.ORGANISER_ROLE(), account),

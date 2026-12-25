@@ -10,8 +10,8 @@ test('the demo pays nothing to an organiser who checks everybody in and cancels'
   const client = createDemoClient();
   const ticket = (await client.myTickets()).found.find((t) => t.event.id === '3'); // doors are open, and we are its organiser
   const { text } = await client.doorCode(ticket.tokenId, ME);
-  await assert.rejects(client.checkIn('2', text), /This door is for event 2/);
-  await client.checkIn('3', text);
+  assert.deepEqual(await client.checkIn('2', text), { status: 'refused', message: 'This code is for event 3. This door is for event 2.' });
+  assert.equal((await client.checkIn('3', text)).status, 'admitted');
   await client.cancelEvent('3');
   await assert.rejects(client.releaseProceeds('3'), /cancelled/);
   assert.equal(await client.credits(), 0n);
