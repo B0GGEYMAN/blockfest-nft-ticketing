@@ -23,10 +23,13 @@ export function createRoutes({ auth, checkIn, events, relayAddress }) {
   ];
 }
 
+/** The session of an Authorization header, or null. */
+export const readSession = (authorization, sessions) => sessions.read(/^Bearer (\S+)$/.exec(authorization ?? '')?.[1]);
+
 /** Resolve the session for a route, or fail with 401 if it needs one. */
 export function requireSession(route, authorization, sessions) {
   if (!route.session) return null;
-  const session = sessions.read(/^Bearer (\S+)$/.exec(authorization ?? '')?.[1]);
+  const session = readSession(authorization, sessions);
   if (!session) throw new HttpError(401, 'sign_in_required', 'Sign in with your wallet first.');
   return session;
 }

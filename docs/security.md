@@ -23,7 +23,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 - **Changed code:** any change breaks the signature. The server also compares the message with the nonce it issued.
 - **Copy of the event:** another organiser can create a free event with the same name and make your staff and the relay its scanners, because `setScanner` asks nobody for consent. The door is therefore opened for one event number, and the server refuses codes for any other. Staff should open the link their own organiser gave them and compare the event number and organiser address on the page.
 - **Two scanners at once:** the nonce is consumed atomically, each ticket has a lock, and the contract refuses a second check-in.
-- **Guessing or flooding:** nonces are 32 random bytes, and requests are rate limited per IP address.
+- **Guessing or flooding:** nonces are 32 random bytes, and requests are limited to 240 a minute per IP address. Signed-in scanning is counted per wallet instead, so guests on the venue's Wi-Fi cannot use up the requests of the door staff. Signing in still counts per IP address (20 a minute). Staff should sign in with a first scan before the doors open, and again on mobile data if somebody blocks the Wi-Fi: a session lasts 2 hours.
 
 ## Backend
 
@@ -45,7 +45,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 - **An organiser who loses their wallet** loses access to its events and proceeds; there is no recovery.
 - **Wallet limits** can be bypassed with several wallets.
 - **Buying to raise the price** is possible within the wallet limit. It costs at least 10% of the price paid to reverse.
-- **Rate limits and the memory store** live in one process. To run several instances, use Firestore and put a shared rate limiter in front. Requests per IP can also affect many guests behind one venue network, so tune the limits in `src/app.js`.
+- **Rate limits and the memory store** live in one process. To run several instances, use Firestore and put a shared rate limiter in front. Guests behind one venue network share the limit for door codes, so tune it in `src/app.js`. Somebody who signs in with many wallets gets a scanning limit for each of them.
 - **Submissions from the relay** are ordered within one process. Two instances must not share a relay key.
 - **Contract wallets** cannot create door codes, because signatures are verified as plain ECDSA.
 - **Metadata** depends on somebody keeping it pinned.
