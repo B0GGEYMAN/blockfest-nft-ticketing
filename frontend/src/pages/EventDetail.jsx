@@ -102,6 +102,9 @@ export default function EventDetail({ param }) {
           {event.metadata?.description && <p>{event.metadata.description}</p>}
           <p className="hint">Organised by <span title={event.organiser}>{shortAddress(event.organiser)}</span>. Up to {event.maxPerWallet} tickets per wallet.</p>
         </header>
+        {error && (
+          <Notice kind="error">Seats and prices below may be out of date. {error} <button className="link" onClick={reload}>Try again</button></Notice>
+        )}
         {event.cancelled && (
           <Notice kind="warning">This event was cancelled. If you hold an unused ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
         )}
