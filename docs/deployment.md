@@ -4,6 +4,8 @@ You need Foundry, Node.js 22.9 or later, a Sepolia RPC URL, and a deployer accou
 
 ## 1. Contract
 
+A deployed contract cannot be changed. If yours has no `claimKeptShare` function, it is an earlier version, so deploy again: it keeps the old refund and cancellation rules, and the current site does not work with it. Events and tickets do not move to the new contract.
+
 ```sh
 cd contracts
 make install
