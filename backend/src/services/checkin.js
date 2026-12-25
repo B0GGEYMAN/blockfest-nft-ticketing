@@ -5,6 +5,8 @@ import * as valid from '../validation.js';
 
 // Longer than any realistic wait for a submitted transaction to be mined.
 const LOCK_TTL = 10 * 60;
+// Anybody can sign in, and each try of a wallet that is no scanner costs a contract read.
+const MAX_REFUSALS_PER_MINUTE = 10;
 
 /**
  * Door check-in. The holder's wallet signs a single-use, short-lived nonce, so a screenshot is
@@ -25,6 +27,28 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
     }
     if (now() > event.endTime) throw new HttpError(409, 'event_over', 'This event has ended.');
     return { ...ticket, eventName: event.name };
+  }
+
+  let refusals = { minute: 0, counts: new Map() };
+
+  /** Require that a wallet may scan for an event. Stops wallets that keep trying before the contract is read. */
+  async function requireScanner(eventId, wallet) {
+    const minute = Math.floor(now() / 60);
+    if (refusals.minute !== minute) refusals = { minute, counts: new Map() };
+    const { counts } = refusals;
+    const count = (change) => counts.set(wallet, (counts.get(wallet) ?? 0) + change);
+
+    if (counts.get(wallet) >= MAX_REFUSALS_PER_MINUTE) {
+      throw new HttpError(429, 'rate_limited', 'Your wallet is not a scanner for this event. Wait a minute before you try again.');
+    }
+    count(1); // before the answer, so that a burst cannot slip through
+    let allowed = true; // a failed read is not the wallet's fault
+    try {
+      allowed = await chain.canCheckIn(eventId, wallet);
+    } finally {
+      if (allowed) count(-1);
+    }
+    if (!allowed) throw new HttpError(403, 'not_scanner', 'Your wallet is not a scanner for this event.');
   }
 
   /** Never fails: the outcome on chain is what counts, and a lock left behind expires by itself. */
@@ -55,9 +79,7 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
       const { tokenId, nonce, expiresAt, signature } = code;
       const holder = code.holder.toLowerCase();
 
-      if (!(await chain.canCheckIn(eventId, session.address))) {
-        throw new HttpError(403, 'not_scanner', 'Your wallet is not a scanner for this event.');
-      }
+      await requireScanner(eventId, session.address);
       if (expiresAt <= now()) throw new HttpError(410, 'code_expired', 'This code has expired. Ask the guest to refresh it.');
       if (chain.recoverCheckInSigner({ eventId, tokenId, holder, nonce, expiresAt }, signature) !== holder) {
         throw new HttpError(422, 'bad_signature', 'The code was not signed by the ticket holder.');

@@ -110,6 +110,49 @@ test('only authorised, signed-in scanners can scan', async () => {
   assert.equal((await scan(h, code)).status, 200, 'refusals must not use up the code');
 });
 
+test('a wallet that is no scanner cannot make the server read the contract again and again', async () => {
+  const h = createHarness();
+  const code = await doorCode(h);
+  let reads = 0;
+  const { canCheckIn } = h.chain;
+  h.chain.canCheckIn = async (...args) => (reads++, canCheckIn(...args));
+
+  const burst = await Promise.all(Array.from({ length: 240 }, () => scan(h, code, BOB)));
+  assert.equal(burst.filter(({ status }) => status === 403).length, 10);
+  assert.equal(burst.filter(({ status }) => status === 429).length, 230);
+  assert.equal(reads, 10);
+  assert.equal((await scan(h, code)).status, 200, 'other wallets are not affected');
+  h.clock.now += 60;
+  assertError(await scan(h, code, BOB), 403, 'not_scanner');
+});
+
+test('a real scanner is never stopped, whatever codes they are shown', async () => {
+  const h = createHarness();
+  // Status 403 as well: the guest shows a code for a ticket that somebody else holds by now.
+  const code = await doorCode(h);
+  h.chain.tickets[7].owner = BOB;
+  for (let i = 0; i < 30; i++) assertError(await scan(h, code), 403, 'not_holder');
+  // Many check-ins of one wallet wait for the network at the same time.
+  h.chain.tickets[7].owner = ALICE;
+  const mined = Promise.withResolvers();
+  h.chain.checkIn = async () => (await mined.promise, { hash: '0x1', confirmed: true });
+  const waiting = [];
+  for (let i = 100; i < 130; i++) {
+    h.chain.tickets[i] = { owner: ALICE, eventId: '1', tier: 'general', used: false };
+    waiting.push(scan(h, await doorCode(h, { tokenId: String(i) })));
+    await new Promise(setImmediate);
+  }
+  mined.resolve();
+  assert.deepEqual(new Set((await Promise.all(waiting)).map(({ status }) => status)), new Set([200]));
+  // A node that fails is not the scanner's fault either.
+  const { canCheckIn } = h.chain;
+  h.chain.canCheckIn = async () => { throw new Error('node is down'); };
+  const last = await doorCode(h, { tokenId: '8' });
+  for (let i = 0; i < 30; i++) assertError(await scan(h, last), 500, 'internal');
+  h.chain.canCheckIn = canCheckIn;
+  assert.equal((await scan(h, last)).status, 200);
+});
+
 test('an unconfirmed transaction keeps the ticket locked', async () => {
   const h = createHarness();
   h.chain.outcome = { confirmed: false };
