@@ -43,6 +43,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 - **After a cancellation** the organiser keeps the retained share of refunds made before it.
 - **The admin** can cancel any unsettled event and pause sales, but cannot take funds. Use a multisig for anything beyond a demo.
 - **An organiser who loses their wallet** loses access to its events and proceeds; there is no recovery.
+- **An organiser can fill the event list** with new events. Older ones stay reachable with "Show older events", organisers always find their own on the Organise page, and the admin can revoke `ORGANISER_ROLE`, which stops new events.
 - **Wallet limits** can be bypassed with several wallets.
 - **Buying to raise the price** is possible within the wallet limit. It costs at least 10% of the price paid to reverse.
 - **Rate limits and the memory store** live in one process. To run several instances, use Firestore and put a shared rate limiter in front. Guests behind one venue network share the limit for door codes, so tune it in `src/app.js`. Somebody who signs in with many wallets gets a scanning limit for each of them.

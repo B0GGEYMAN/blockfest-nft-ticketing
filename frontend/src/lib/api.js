@@ -8,7 +8,7 @@ export const signOut = () => {
   session = null;
 };
 
-export async function request(method, path, { body, token } = {}) {
+export async function request(method, path, { body, token, timeout = 60_000 } = {}) {
   if (!config.apiUrl) throw new AppError('This needs the BlockFest server. Set VITE_API_URL and rebuild the app.');
   let response;
   try {
@@ -16,7 +16,7 @@ export async function request(method, path, { body, token } = {}) {
       method,
       headers: { ...(body && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new AppError('The BlockFest server did not answer. Check your connection and try again.');

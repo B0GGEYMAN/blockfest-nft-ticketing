@@ -8,7 +8,7 @@ import KeptShares from '../components/KeptShares.jsx';
 import { EmptyState, LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { formatDateTime, formatEth, formatPayout } from '../lib/format.js';
-import { useAction, useLoad, useNow } from '../lib/hooks.js';
+import { useAction, useLoad, useMetadata, useNow } from '../lib/hooks.js';
 import { tierById } from '../lib/tickets.js';
 
 function status({ event, used }, now) {
@@ -25,6 +25,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
   const [showCode, setShowCode] = useState(false);
   const now = useNow(30);
   const { event, tokenId } = ticket;
+  const metadata = useMetadata(client, event);
   const tier = tierById(ticket.tierId);
   const state = status(ticket, now);
   const canRefund = event.cancelled || ticket.refund > 0n;
@@ -46,7 +47,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
         <div className="ticket-body">
           <h2><a href={`#/event/${event.id}`}>{event.name}</a></h2>
           <p>{formatDateTime(event.startTime)}</p>
-          {event.metadata?.venue && <p>{event.metadata.venue}</p>}
+          {metadata?.venue && <p>{metadata.venue}</p>}
           <p className="when">{state}</p>
         </div>
         <div className={`stub ${tier.key}`}>

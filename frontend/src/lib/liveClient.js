@@ -10,6 +10,16 @@ import { TIERS, maxPrice } from './tickets.js';
 
 const GROUP = 50; // events read at a time, so that a long list does not flood the node
 
+/** Text from the chain can be any bytes, and ethers throws on access if they are not valid. Null in that case. */
+const textOf = (read) => {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+};
+const nameOf = (info, id) => textOf(() => info.name) ?? `Event ${id} (its name cannot be read)`;
+
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
   const provider = new JsonRpcProvider(config.rpcUrl, config.chainId, { staticNetwork: true });
@@ -38,36 +48,37 @@ export function createLiveClient() {
   const tier = (t) =>
     t.supply === 0n ? null : { base: t.basePrice, floor: t.floorPrice, cap: t.capPrice, supply: t.supply, sold: t.sold };
 
-  async function readEvent(id, indexed) {
+  async function readEvent(id) {
     const [e, general, vip] = await Promise.all([reader.eventInfo(id), reader.tierInfo(id, TIER.GENERAL), reader.tierInfo(id, TIER.VIP)]);
     return {
       id: String(id),
-      name: e.name,
+      name: nameOf(e, id),
       organiser: e.organiser.toLowerCase(),
       startTime: Number(e.startTime),
       endTime: Number(e.endTime),
       maxPerWallet: Number(e.maxPerWallet),
       cancelled: e.cancelled,
       vipListPublished: BigInt(e.vipRoot) !== 0n,
-      metadata: indexed?.get(String(id)) ?? (await fetchMetadata(e.metadataURI)),
+      metadataURI: textOf(() => e.metadataURI) ?? '',
       tiers: { general: tier(general), vip: tier(vip) },
     };
   }
 
+  const newestId = async () => Number(await reader.nextEventId()) - 1;
+  /** Call `read` for a group of events, from `newest` downwards. */
+  const readGroup = (newest, read) => Promise.all(Array.from({ length: Math.min(newest, GROUP) }, (_, i) => read(newest - i)));
+
   /** Collect what `read` finds for each event, newest first. It returns null for events to leave out. */
   async function searchEvents(read) {
     const found = [];
-    for (let newest = Number(await reader.nextEventId()) - 1; newest > 0; newest -= GROUP) {
-      const ids = Array.from({ length: Math.min(newest, GROUP) }, (_, i) => newest - i);
-      found.push(...(await Promise.all(ids.map(read))));
-    }
+    for (let newest = await newestId(); newest > 0; newest -= GROUP) found.push(...(await readGroup(newest, read)));
     return found.filter(Boolean);
   }
 
-  /** Descriptions already loaded by the backend. The app works without them. */
+  let index; // of the descriptions already loaded by the backend; requested once
   async function indexedMetadata() {
     if (!config.apiUrl) return new Map();
-    const { events } = await request('GET', '/api/events').catch(() => ({ events: [] }));
+    const { events } = await request('GET', '/api/events', { timeout: 8_000 }).catch(() => ({ events: [] }));
     return new Map(events.filter((e) => e.metadata).map((e) => [e.id, e.metadata]));
   }
 
@@ -113,11 +124,17 @@ export function createLiveClient() {
     },
 
     // ------------------------------------------------------------ events
-    async listEvents() {
-      const [next, indexed] = await Promise.all([reader.nextEventId(), indexedMetadata()]);
-      const newest = Number(next) - 1;
-      const ids = Array.from({ length: Math.min(newest, 50) }, (_, i) => newest - i);
-      return Promise.all(ids.map((id) => readEvent(id, indexed)));
+    /** A page of events, newest first. `older` is what to pass for the next page, or null. */
+    async listEvents(from) {
+      const newest = from ?? (await newestId());
+      return { events: await readGroup(newest, readEvent), older: newest > GROUP ? newest - GROUP : null };
+    },
+    /** All events of one organiser, newest first. */
+    myEvents: (account) => searchEvents(async (id) => ((await reader.eventInfo(id)).organiser.toLowerCase() === account ? readEvent(id) : null)),
+    /** An event's venue and description, or null. Separate from the event, because IPFS can take seconds to answer. */
+    async metadata({ id, metadataURI }) {
+      index ??= indexedMetadata();
+      return (await index).get(id) ?? fetchMetadata(metadataURI);
     },
     async getEvent(id) {
       try {
@@ -167,7 +184,7 @@ export function createLiveClient() {
     async keptShare(eventId, account) {
       const amount = await reader.keptShares(eventId, account);
       const event = amount > 0n ? await reader.eventInfo(eventId) : null;
-      return event?.cancelled ? { eventId: String(eventId), eventName: event.name, amount } : null;
+      return event?.cancelled ? { eventId: String(eventId), eventName: nameOf(event, eventId), amount } : null;
     },
     keptShares: (account) => searchEvents((id) => client.keptShare(id, account)),
     async claimKeptShare(eventId, onStage) {

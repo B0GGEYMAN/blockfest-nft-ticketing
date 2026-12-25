@@ -229,8 +229,8 @@ export default function Organise() {
   const [created, setCreated] = useState(null);
   const load = useMemo(
     () => account && (async () => {
-      const [allowed, events] = await Promise.all([client.isOrganiser(account), client.listEvents()]);
-      return { allowed, events: events.filter((event) => event.organiser === account) };
+      const [allowed, events] = await Promise.all([client.isOrganiser(account), client.myEvents(account)]);
+      return { allowed, events };
     }),
     [client, account],
   );

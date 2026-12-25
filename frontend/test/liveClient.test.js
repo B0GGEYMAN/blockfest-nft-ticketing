@@ -63,6 +63,63 @@ test('kept shares are found in cancelled events only', async () => {
   assert.deepEqual(sent, [['2']]);
 });
 
+/** A chain with `count` events. Event 10 belongs to an honest organiser, all the others to a hostile one. */
+function crowdedChain(count, change = () => ({})) {
+  const read = [];
+  fakeContract({
+    nextEventId: async () => BigInt(count + 1),
+    // defineProperties, because spreading `change` would call its getters.
+    eventInfo: async (id) => Object.defineProperties({
+      name: `Event ${id}`, organiser: Number(id) === 10 ? '0xHONEST' : '0xSPAM', startTime: 1n, endTime: 2n, maxPerWallet: 4n, cancelled: false, vipRoot: '0x0', metadataURI: '',
+    }, Object.getOwnPropertyDescriptors(change(Number(id)))),
+    tierInfo: async (id) => (read.push(Number(id)), { supply: 0n }),
+  });
+  return { read };
+}
+
+test('50 new events cannot hide the older ones', async () => {
+  const { read } = crowdedChain(120);
+  const ids = (page) => page.events.map((event) => Number(event.id));
+  const first = await client.listEvents();
+  assert.deepEqual([ids(first)[0], ids(first).at(-1)], [120, 71]);
+  const second = await client.listEvents(first.older);
+  const third = await client.listEvents(second.older);
+  assert.deepEqual([ids(third)[0], ids(third).at(-1), third.older], [20, 1, null]);
+
+  read.length = 0;
+  assert.deepEqual((await client.myEvents('0xhonest')).map((event) => event.id), ['10']);
+  assert.deepEqual(new Set(read), new Set([10]), 'only the own events are loaded in full');
+});
+
+test('an event whose name is not valid text does not take the others down', async () => {
+  // Names are any bytes on chain, and ethers throws when it cannot read them.
+  crowdedChain(3, (id) => (id === 2 ? { get name() { throw new Error('invalid codepoint'); } } : {}));
+  const { events } = await client.listEvents();
+  assert.deepEqual(events.map((event) => event.name), ['Event 3', 'Event 2 (its name cannot be read)', 'Event 1']);
+});
+
+test('a dead IPFS address or a silent server does not hold up the events', { timeout: 2_000 }, async (t) => {
+  crowdedChain(3, () => ({ metadataURI: 'ipfs://dead' }));
+  t.mock.method(globalThis, 'fetch', () => new Promise(() => {}));
+  const { events } = await client.listEvents();
+  assert.equal(events.length, 3);
+  assert.equal((await client.getEvent('1')).name, 'Event 1');
+});
+
+test('descriptions come from the server, or else from IPFS', async (t) => {
+  crowdedChain(3, (id) => ({ metadataURI: `ipfs://${id}` }));
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(String(url));
+    if (String(url).endsWith('/api/events')) return Response.json({ events: [{ id: '3', metadata: { venue: 'Hall' } }] });
+    return Response.json({ venue: 'Garden', description: 7 });
+  });
+  const fresh = createLiveClient();
+  const { events } = await fresh.listEvents();
+  assert.deepEqual(await Promise.all(events.map(fresh.metadata)), [{ venue: 'Hall' }, { venue: 'Garden', description: '' }, { venue: 'Garden', description: '' }]);
+  assert.deepEqual(urls, ['http://api.test/api/events', 'https://gateway.test/2', 'https://gateway.test/1'], 'the server is asked once');
+});
+
 test('a scan tells the server which event the door is for', async (t) => {
   const answers = { '/api/auth/nonce': { nonce: 'n', message: 'm' }, '/api/auth/verify': { address: `0x${'ab'.repeat(20)}`, token: 't', expiresAt: 9e9 }, '/api/checkin/verify': { status: 'admitted' } };
   const sent = {};

@@ -36,6 +36,8 @@ flowchart LR
 
 The app reads events and tickets straight from the contract, so browsing, buying general tickets, refunds and withdrawals work while the backend is down. VIP purchases need it for the proof.
 
+Events show as soon as the chain has answered. Their venue and description load afterwards, from the backend's index or else from IPFS, so a dead IPFS address leaves only its own description empty.
+
 ## Shared code
 
 `shared/` has no dependencies and is imported by relative path from both apps:

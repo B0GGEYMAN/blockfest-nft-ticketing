@@ -7,7 +7,7 @@ import KeptShares from '../components/KeptShares.jsx';
 import PriceLab from '../components/PriceLab.jsx';
 import { LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
 import { formatDateTime, formatDay, formatEth, formatPayout, shortAddress, timeUntil } from '../lib/format.js';
-import { useAction, useLoad, useNow } from '../lib/hooks.js';
+import { useAction, useLoad, useMetadata, useNow } from '../lib/hooks.js';
 import { TIERS, currentPrice, refundsClosed, saleBlock } from '../lib/tickets.js';
 
 const DAY = 86_400;
@@ -82,6 +82,7 @@ export default function EventDetail({ param }) {
   const { client } = useWallet();
   const load = useCallback(() => client.getEvent(param), [client, param]);
   const { data: event, error, loading, reload } = useLoad(load);
+  const metadata = useMetadata(client, event);
   const [claimed, setClaimed] = useState(null);
   useNow(15); // keeps the countdown and the sale status current
 
@@ -100,9 +101,9 @@ export default function EventDetail({ param }) {
           <h1>{event.name}</h1>
           <p className="lead">
             {formatDateTime(event.startTime)}, {timeUntil(event.startTime)}
-            {event.metadata?.venue && <><br />{event.metadata.venue}</>}
+            {metadata?.venue && <><br />{metadata.venue}</>}
           </p>
-          {event.metadata?.description && <p>{event.metadata.description}</p>}
+          {metadata?.description && <p>{metadata.description}</p>}
           <p className="hint">Organised by <span title={event.organiser}>{shortAddress(event.organiser)}</span>. Up to {event.maxPerWallet} tickets per wallet.</p>
         </header>
         {error && (

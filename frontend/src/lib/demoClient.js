@@ -76,8 +76,10 @@ export function createDemoClient() {
 
     async listEvents() {
       await pause(250);
-      return structuredClone(events);
+      return { events: structuredClone(events), older: null };
     },
+    myEvents: async (account) => structuredClone(events.filter((event) => event.organiser === account)),
+    metadata: async ({ id }) => find(id).metadata,
     async getEvent(id) {
       if (!find(id)) throw new AppError('There is no event with this number.');
       return structuredClone(find(id));
