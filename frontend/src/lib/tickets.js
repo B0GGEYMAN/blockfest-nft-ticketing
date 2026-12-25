@@ -1,7 +1,7 @@
 import { TIER } from '../../../shared/abi.js';
-import { ticketPrice } from '../../../shared/pricing.js';
+import { refundBps, ticketPrice } from '../../../shared/pricing.js';
 import { AppError } from './errors.js';
-import { formatEth, formatPayout, nowSeconds } from './format.js';
+import { formatEth, nowSeconds } from './format.js';
 
 export const TIERS = [
   { key: 'general', id: TIER.GENERAL, label: 'General' },
@@ -28,6 +28,9 @@ export function saleBlock(event, tier) {
   return null;
 }
 
+/** Whether a ticket bought now can no longer be returned. A cancellation still pays it back in full. */
+export const refundsClosed = (event) => refundBps(BigInt(event.startTime), BigInt(nowSeconds())) === 0n;
+
 // Room for the price to move before the purchase is mined. The contract returns what is not used.
 const withSlippage = (price) => (price * 103n) / 100n;
 
@@ -37,14 +40,4 @@ export function maxPrice(quoted, shown) {
     throw new AppError(`The price rose to ${formatEth(quoted)} while this page was open. Check the new price and buy again.`);
   }
   return withSlippage(quoted < shown ? quoted : shown);
-}
-
-/**
- * Returning a ticket has no minimum on chain, so check that the refund has not dropped since the page loaded.
- * Zero means that the ticket cannot be returned at all, and the contract's own error says why.
- */
-export function checkRefund(current, shown) {
-  if (current > 0n && current < shown) {
-    throw new AppError(`The refund dropped to ${formatPayout(current)} while this page was open. The ticket was not returned.`);
-  }
 }

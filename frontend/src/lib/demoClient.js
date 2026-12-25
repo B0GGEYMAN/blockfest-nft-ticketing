@@ -4,8 +4,8 @@ import { AppError } from './errors.js';
 import { nowSeconds, parseEth } from './format.js';
 import { tierById } from './tickets.js';
 
-// A stand-in for liveClient.js that lives in this tab only. It follows the contract's price and refund
-// rules but has no blockchain, no signatures and no money. The app labels it as a demo on every page.
+// A stand-in for liveClient.js that lives in this tab only. It follows the contract's price, refund and
+// cancellation rules but has no blockchain, no signatures and no money. The app labels it as a demo on every page.
 
 const ACCOUNT = '0xde30000000000000000000000000000000000001';
 const OTHER = '0xde30000000000000000000000000000000000002';
@@ -41,7 +41,8 @@ export function createDemoClient() {
     { tokenId: '877', eventId: '1', tierId: 1, paid: parseEth('0.0512'), used: false },
     { tokenId: '903', eventId: '4', tierId: 0, paid: parseEth('0.0064'), used: false },
   ];
-  const money = new Map([['2', { escrow: parseEth('1.713'), liability: parseEth('1.69') }], ['3', { escrow: parseEth('10.42'), liability: parseEth('10.42') }]]);
+  const escrow = new Map([['2', parseEth('1.713')], ['3', parseEth('10.42')]]);
+  const kept = new Map([['4', parseEth('0.0026')]]); // given up by returning tickets early
   const challenges = new Set();
   const scanners = new Set();
   let credit = 0n;
@@ -51,7 +52,7 @@ export function createDemoClient() {
 
   const refundable = (ticket) => {
     const event = find(ticket.eventId);
-    if (ticket.used) return 0n;
+    if (ticket.used && !event.cancelled) return 0n;
     return (ticket.paid * (event.cancelled ? 10_000n : refundBps(BigInt(event.startTime), BigInt(nowSeconds())))) / 10_000n;
   };
   const stage = async (onStage) => {
@@ -59,7 +60,7 @@ export function createDemoClient() {
     await pause();
   };
 
-  return {
+  const client = {
     demo: true,
     hasWallet: true,
     async connect() {
@@ -98,12 +99,28 @@ export function createDemoClient() {
       return tickets.map((ticket) => ({ ...ticket, event: structuredClone(find(ticket.eventId)), refund: refundable(ticket) }));
     },
     credits: async () => credit,
-    async refund({ tokenId }, onStage) {
+    async refund({ tokenId, refund }, onStage) {
       await stage(onStage);
-      const [ticket] = tickets.splice(tickets.findIndex((t) => t.tokenId === tokenId), 1);
+      const ticket = tickets.find((t) => t.tokenId === tokenId);
       const amount = refundable(ticket);
+      if (amount < refund) throw new AppError('The refund dropped while this page was open. The ticket was not returned.');
+      tickets.splice(tickets.indexOf(ticket), 1);
       credit += amount;
+      kept.set(ticket.eventId, (kept.get(ticket.eventId) ?? 0n) + ticket.paid - amount);
       find(ticket.eventId).tiers[tierById(ticket.tierId).key].sold -= 1n;
+      return amount;
+    },
+    async keptShare(eventId) {
+      const event = find(eventId);
+      const amount = kept.get(eventId);
+      return event.cancelled && amount ? { eventId, eventName: event.name, amount } : null;
+    },
+    keptShares: async () => (await Promise.all(events.map(({ id }) => client.keptShare(id)))).filter(Boolean),
+    async claimKeptShare(eventId, onStage) {
+      await stage(onStage);
+      const amount = kept.get(eventId);
+      kept.delete(eventId);
+      credit += amount;
       return amount;
     },
     async withdraw(_account, onStage) {
@@ -154,7 +171,7 @@ export function createDemoClient() {
       await stage(onStage);
       if (address === OTHER) scanners[allowed ? 'add' : 'delete'](eventId);
     },
-    money: async (eventId) => money.get(eventId) ?? { escrow: 0n, liability: 0n },
+    escrow: async (eventId) => escrow.get(eventId) ?? 0n,
     async cancelEvent(eventId, onStage) {
       await stage(onStage);
       find(eventId).cancelled = true;
@@ -162,11 +179,11 @@ export function createDemoClient() {
     async releaseProceeds(eventId, onStage) {
       await stage(onStage);
       const event = find(eventId);
-      if (!event.cancelled && nowSeconds() < event.endTime + Number(SETTLEMENT_DELAY)) throw new AppError('Proceeds unlock 3 days after the event ends.');
-      const { escrow, liability } = money.get(eventId) ?? { escrow: 0n, liability: 0n };
-      const owed = event.cancelled ? liability : 0n;
-      credit += escrow - owed;
-      money.set(eventId, { escrow: owed, liability: owed });
+      if (event.cancelled) throw new AppError('This event was cancelled.');
+      if (nowSeconds() < event.endTime + Number(SETTLEMENT_DELAY)) throw new AppError('Proceeds unlock 3 days after the event ends.');
+      credit += escrow.get(eventId) ?? 0n;
+      escrow.delete(eventId);
     },
   };
+  return client;
 }

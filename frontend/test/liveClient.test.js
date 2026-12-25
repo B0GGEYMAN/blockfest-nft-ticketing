@@ -18,7 +18,6 @@ function fakeContract(methods) {
   const mined = (name, args) => async () => ({ status: 1, logs: [{ name, args }] });
   Object.assign(contract, {
     quote: async () => SHOWN,
-    refundQuote: async () => 9_000n,
     buyTicket: async (...args) => (sent.push(args), { wait: mined('TicketPurchased', { tokenId: 5n, price: SHOWN }) }),
     refundTicket: async (...args) => (sent.push(args), { wait: mined('TicketRefunded', { amount: 9_000n }) }),
   }, methods);
@@ -44,13 +43,24 @@ test('a purchase sped up in the wallet returns its ticket', async () => {
   assert.equal((await buy()).tokenId, '6');
 });
 
-test('returning a ticket reports the credited amount, and stops if the refund dropped', async () => {
-  let sent = fakeContract();
+test('returning a ticket makes the contract refuse less than the page showed', async () => {
+  // The refund may drop after any check made here, so the amount shown has to travel with the transaction.
+  const sent = fakeContract();
   assert.equal(await client.refund({ tokenId: '5', refund: 9_000n }), 9_000n);
-  assert.deepEqual(sent, [['5']]);
-  sent = fakeContract({ refundQuote: async () => 6_000n });
-  await assert.rejects(client.refund({ tokenId: '5', refund: 9_000n }), /The refund dropped/);
-  assert.deepEqual(sent, []);
+  assert.deepEqual(sent, [['5', 9_000n]]);
+});
+
+test('kept shares are found in cancelled events only', async () => {
+  const kept = { 1: 10n, 2: 20n, 3: 0n };
+  const sent = fakeContract({
+    nextEventId: async () => 4n,
+    keptShares: async (id, account) => (assert.equal(account, '0xme'), kept[id]),
+    eventInfo: async (id) => ({ name: `Event ${id}`, cancelled: Number(id) !== 1 }),
+    claimKeptShare: async (...args) => (sent.push(args), { wait: async () => ({ status: 1, logs: [{ name: 'KeptShareReturned', args: { amount: 20n } }] }) }),
+  });
+  assert.deepEqual(await client.keptShares('0xme'), [{ eventId: '2', eventName: 'Event 2', amount: 20n }]);
+  assert.equal(await client.claimKeptShare('2'), 20n);
+  assert.deepEqual(sent, [['2']]);
 });
 
 test("an event page shows the contract's price, because this device's clock may be wrong", async () => {

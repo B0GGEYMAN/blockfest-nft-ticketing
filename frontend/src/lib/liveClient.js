@@ -6,7 +6,9 @@ import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
 import { nowSeconds } from './format.js';
 import { minedReceipt } from './receipt.js';
-import { TIERS, checkRefund, maxPrice } from './tickets.js';
+import { TIERS, maxPrice } from './tickets.js';
+
+const GROUP = 50; // events read at a time, so that a long list does not flood the node
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
@@ -50,6 +52,16 @@ export function createLiveClient() {
       metadata: indexed?.get(String(id)) ?? (await fetchMetadata(e.metadataURI)),
       tiers: { general: tier(general), vip: tier(vip) },
     };
+  }
+
+  /** Collect what `read` finds for each event, newest first. It returns null for events to leave out. */
+  async function searchEvents(read) {
+    const found = [];
+    for (let newest = Number(await reader.nextEventId()) - 1; newest > 0; newest -= GROUP) {
+      const ids = Array.from({ length: Math.min(newest, GROUP) }, (_, i) => newest - i);
+      found.push(...(await Promise.all(ids.map(read))));
+    }
+    return found.filter(Boolean);
   }
 
   /** Descriptions already loaded by the backend. The app works without them. */
@@ -146,11 +158,21 @@ export function createLiveClient() {
       );
     },
     credits: (account) => reader.credits(account),
-    /** Return a ticket from `myTickets`. Resolves to the amount credited. */
+    /** Return a ticket from `myTickets` for at least the refund shown. Resolves to the amount credited. */
     async refund({ tokenId, refund }, onStage) {
-      checkRefund(await reader.refundQuote(tokenId), refund);
-      const receipt = await send(onStage, 'refundTicket', tokenId);
+      const receipt = await send(onStage, 'refundTicket', tokenId, refund);
       return parsed(receipt, 'TicketRefunded').args.amount;
+    },
+    /** What a wallet gave up by returning tickets early to an event that was cancelled since, or null. */
+    async keptShare(eventId, account) {
+      const amount = await reader.keptShares(eventId, account);
+      const event = amount > 0n ? await reader.eventInfo(eventId) : null;
+      return event?.cancelled ? { eventId: String(eventId), eventName: event.name, amount } : null;
+    },
+    keptShares: (account) => searchEvents((id) => client.keptShare(id, account)),
+    async claimKeptShare(eventId, onStage) {
+      const receipt = await send(onStage, 'claimKeptShare', eventId);
+      return parsed(receipt, 'KeptShareReturned').args.amount;
     },
     withdraw: (account, onStage) => send(onStage, 'withdraw', account),
 
@@ -190,10 +212,8 @@ export function createLiveClient() {
       return { address: relayAddress, authorised: await reader.canCheckIn(eventId, relayAddress) };
     },
     setScanner: (eventId, address, allowed, onStage) => send(onStage, 'setScanner', eventId, address, allowed),
-    async money(eventId) {
-      const { escrow, liability } = await reader.ledgerInfo(eventId);
-      return { escrow, liability };
-    },
+    /** Ticket money the contract holds for an event. */
+    escrow: async (eventId) => (await reader.ledgerInfo(eventId)).escrow,
     cancelEvent: (eventId, onStage) => send(onStage, 'cancelEvent', eventId),
     releaseProceeds: (eventId, onStage) => send(onStage, 'releaseProceeds', eventId),
   };

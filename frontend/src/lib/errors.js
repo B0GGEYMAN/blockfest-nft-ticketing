@@ -1,4 +1,4 @@
-import { formatEth } from './format.js';
+import { formatEth, formatPayout } from './format.js';
 
 /** An error whose message is already written for the person using the app. */
 export class AppError extends Error {}
@@ -11,6 +11,7 @@ const REVERTS = {
   NotOnVipList: () => 'This wallet is not on the published VIP list.',
   PriceAboveMax: ([price]) => `The price rose to ${formatEth(price)} before your purchase went through. Check the new price and buy again.`,
   RefundWindowClosed: () => 'Refunds close 2 days before the event starts.',
+  RefundBelowMin: ([amount]) => `The refund dropped to ${formatPayout(amount)} while this page was open. The ticket was not returned.`,
   TicketAlreadyUsed: () => 'This ticket has been used, so it cannot be refunded.',
   NotTicketHolder: () => 'This wallet no longer holds that ticket.',
   ProceedsLocked: () => 'Proceeds unlock 3 days after the event ends.',

@@ -3,11 +3,12 @@ import { REFUND_CUTOFF, SETTLEMENT_DELAY } from '../../../shared/pricing.js';
 import { useWallet } from '../lib/wallet.js';
 import { ActionButton } from '../components/ActionButton.jsx';
 import BlockArt from '../components/BlockArt.jsx';
+import KeptShares from '../components/KeptShares.jsx';
 import PriceLab from '../components/PriceLab.jsx';
 import { LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
-import { formatDateTime, formatDay, formatEth, shortAddress, timeUntil } from '../lib/format.js';
+import { formatDateTime, formatDay, formatEth, formatPayout, shortAddress, timeUntil } from '../lib/format.js';
 import { useAction, useLoad, useNow } from '../lib/hooks.js';
-import { TIERS, currentPrice, saleBlock } from '../lib/tickets.js';
+import { TIERS, currentPrice, refundsClosed, saleBlock } from '../lib/tickets.js';
 
 const DAY = 86_400;
 
@@ -48,6 +49,7 @@ function Offer({ event, tierInfo, reload }) {
         ) : (
           <ActionButton stage={stage} disabled={!rightNetwork} onClick={buy}>Buy {tierInfo.label} ticket</ActionButton>
         )}
+        {!bought && !block && refundsClosed(event) && <span>No refund any more, unless the event is cancelled.</span>}
       </div>
       {error && <Notice kind="error">{error}</Notice>}
     </section>
@@ -80,6 +82,7 @@ export default function EventDetail({ param }) {
   const { client } = useWallet();
   const load = useCallback(() => client.getEvent(param), [client, param]);
   const { data: event, error, loading, reload } = useLoad(load);
+  const [claimed, setClaimed] = useState(null);
   useNow(15); // keeps the countdown and the sale status current
 
   if (error && !event) return <section className="page"><LoadError error={error} onRetry={reload}><a className="button quiet" href="#/events">See all events</a></LoadError></section>;
@@ -106,7 +109,11 @@ export default function EventDetail({ param }) {
           <Notice kind="error">Seats and prices below may be out of date. {error} <button className="link" onClick={reload}>Try again</button></Notice>
         )}
         {event.cancelled && (
-          <Notice kind="warning">This event was cancelled. If you hold an unused ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
+          <>
+            <Notice kind="warning">This event was cancelled. If you hold a ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
+            {claimed && <Notice kind="success">{formatPayout(claimed)} claimed. <a href="#/tickets">Withdraw it on the My tickets page</a>.</Notice>}
+            <KeptShares eventId={event.id} onClaimed={setClaimed} />
+          </>
         )}
         {TIERS.filter(({ key }) => event.tiers[key]).map((tierInfo) => (
           <Offer key={tierInfo.key} event={event} tierInfo={tierInfo} reload={reload} />
@@ -116,7 +123,7 @@ export default function EventDetail({ param }) {
             <h2>If you change your mind</h2>
             <p>Refunds are a share of the price you paid, not of the current price. Whoever holds the ticket gets the refund.</p>
             <RefundTimeline event={event} />
-            <p>If the event is cancelled, unused tickets are refunded in full. Otherwise the organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
+            <p>If the event is cancelled, buyers get 100% of what they paid. Anybody who returned a ticket earlier can then claim the rest. Otherwise the organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
           </section>
           {sample.supply > 1n && !event.cancelled && (
             <section>

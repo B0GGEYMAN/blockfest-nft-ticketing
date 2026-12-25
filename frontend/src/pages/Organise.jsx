@@ -166,13 +166,12 @@ function DoorAccess({ event }) {
 
 function Money({ event, onChange }) {
   const { client } = useWallet();
-  const load = useCallback(() => client.money(event.id), [client, event.id]);
-  const { data, error: loadError, reload } = useLoad(load);
+  const load = useCallback(() => client.escrow(event.id), [client, event.id]);
+  const { data: escrow, error: loadError, reload } = useLoad(load);
   const { stage, error, run } = useAction();
   const [message, setMessage] = useState(null);
   const settles = event.endTime + Number(SETTLEMENT_DELAY);
   const settled = nowSeconds() >= settles;
-  const releasable = data && (event.cancelled ? data.escrow - data.liability : settled ? data.escrow : 0n);
 
   const act = (method, done) =>
     run(async (onStage) => {
@@ -185,11 +184,15 @@ function Money({ event, onChange }) {
     <section>
       <h4>Money</h4>
       {loadError && <Notice kind="error">{loadError}</Notice>}
-      {data && <p><strong>{formatPayout(data.escrow)}</strong> is held for this event. {!event.cancelled && !settled && `You can collect it from ${formatDateTime(settles)}.`}</p>}
-      {event.cancelled && data && <p>{formatPayout(data.liability)} of it is reserved for ticket holders.</p>}
-      {releasable > 0n && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(releasable)}</ActionButton>}
+      {escrow !== null && (
+        <p>
+          <strong>{formatPayout(escrow)}</strong> is held for this event.{' '}
+          {event.cancelled ? 'All of it belongs to its buyers, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settles)}.`}
+        </p>
+      )}
+      {escrow > 0n && settled && !event.cancelled && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(escrow)}</ActionButton>}
       {!event.cancelled && !settled && (
-        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Every unused ticket becomes refundable in full. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
+        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Every buyer gets the full price back and you are paid nothing. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
           Cancel event
         </ConfirmButton>
       )}

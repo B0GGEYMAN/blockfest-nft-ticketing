@@ -4,6 +4,7 @@ import { useWallet } from '../lib/wallet.js';
 import { ActionButton, ConfirmButton } from '../components/ActionButton.jsx';
 import BlockArt from '../components/BlockArt.jsx';
 import DoorCode from '../components/DoorCode.jsx';
+import KeptShares from '../components/KeptShares.jsx';
 import { EmptyState, LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { formatDateTime, formatEth, formatPayout } from '../lib/format.js';
@@ -11,8 +12,8 @@ import { useAction, useLoad, useNow } from '../lib/hooks.js';
 import { tierById } from '../lib/tickets.js';
 
 function status({ event, used }, now) {
-  if (used) return 'Used';
   if (event.cancelled) return 'Event cancelled';
+  if (used) return 'Used';
   if (now > event.endTime) return 'Event over';
   if (now >= event.startTime - Number(CHECK_IN_LEAD)) return 'Doors open';
   return `Door codes open ${formatDateTime(event.startTime - Number(CHECK_IN_LEAD))}`;
@@ -26,7 +27,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
   const { event, tokenId } = ticket;
   const tier = tierById(ticket.tierId);
   const state = status(ticket, now);
-  const canRefund = event.cancelled ? !ticket.used : ticket.refund > 0n;
+  const canRefund = event.cancelled || ticket.refund > 0n;
 
   const refund = () =>
     run(async (onStage) => {
@@ -61,7 +62,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
         {canRefund && (
           <ConfirmButton
             stage={stage}
-            question={`Return ticket ${tokenId} for ${formatPayout(ticket.refund)}? The ticket is destroyed and cannot be restored.`}
+            question={`Return ticket ${tokenId} for ${formatPayout(ticket.refund)}? The ticket is destroyed and cannot be restored.${event.cancelled ? '' : ' Not cancelled on chain. If it is cancelled, you get 100%.'}`}
             confirm="Return ticket"
             keep="Keep ticket"
             disabled={!rightNetwork}
@@ -105,6 +106,10 @@ export default function MyTickets() {
     setMessage(`Ticket ${ticket.tokenId} returned. ${formatPayout(amount)} is ready to withdraw.`);
     return reload();
   }, [reload]);
+  const claimed = useCallback((amount) => {
+    setMessage(`${formatPayout(amount)} claimed. It is ready to withdraw.`);
+    return reload();
+  }, [reload]);
   const withdrawn = useCallback(() => {
     setMessage('Withdrawn to your wallet.');
     return reload();
@@ -116,6 +121,7 @@ export default function MyTickets() {
       {!account && <ConnectPrompt>Your tickets are held by your wallet, so connect it to see them.</ConnectPrompt>}
       {message && <Notice kind="success">{message}</Notice>}
       {data?.credit > 0n && <Balance amount={data.credit} onWithdrawn={withdrawn} />}
+      <KeptShares onClaimed={claimed} />
       {account && loading && !data && <TicketSkeleton count={2} label="Loading your tickets" />}
       {error && <LoadError error={error} onRetry={reload} />}
       {data?.tickets.length === 0 && (
