@@ -99,7 +99,7 @@ cd frontend && npm run build
 
 The Solidity and JavaScript pricing code read the same [test vectors](contracts/test/vectors), and so do the VIP leaf and proof code. A backend test compares `shared/abi.js` with the contract source. CI runs all of this on every push.
 
-The frontend tests cover helper functions only. Pages, wallet prompts and the camera have no automated tests.
+The frontend tests cover helper functions, and buying and returning a ticket against a stubbed contract. Pages, wallet prompts and the camera have no automated tests.
 
 ## Limits
 
