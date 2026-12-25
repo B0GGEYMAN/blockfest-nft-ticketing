@@ -27,6 +27,10 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
     return { ...ticket, eventName: event.name };
   }
 
+  /** Never fails: the outcome on chain is what counts, and a lock left behind expires by itself. */
+  const unlock = (tokenId) =>
+    store.take('lock', tokenId).catch((error) => log.error('lock not removed', { tokenId, error: error.message }));
+
   return {
     async challenge(body) {
       const tokenId = valid.id(body?.tokenId, 'tokenId');
@@ -35,7 +39,8 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
       const nonce = `0x${randomHex(32)}`;
       const expiresAt = now() + doorCodeTtl;
       await store.createOnce('challenge', nonce, { eventId, tokenId, holder }, expiresAt);
-      return { eventId, tokenId, holder, nonce, expiresAt };
+      // expiresAt is signed. expiresIn is for display, because the guest's clock may differ from the server's.
+      return { eventId, tokenId, holder, nonce, expiresAt, expiresIn: doorCodeTtl };
     },
 
     async verify(body, session) {
@@ -71,12 +76,13 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
       try {
         result = await chain.checkIn(tokenId, holder);
       } catch (error) {
-        await store.take('lock', tokenId);
+        await unlock(tokenId);
         log.error('check-in transaction failed', { tokenId, error: error.shortMessage ?? error.message });
         throw new HttpError(502, 'chain_rejected', 'The check-in did not go through on chain. Ask for a fresh code and try again.');
       }
       // An unconfirmed transaction keeps the lock, so the ticket cannot be admitted twice meanwhile.
-      if (result.confirmed) await store.take('lock', tokenId);
+      // The guest does not wait for the store either: the chain has the last word on a confirmed one.
+      if (result.confirmed) unlock(tokenId);
 
       return {
         status: result.confirmed ? 'admitted' : 'pending',

@@ -4,9 +4,9 @@ import { CHECK_IN_TYPES, checkInDomain, encodeDoorCode } from '../../../shared/c
 import { request, signOut, signedRequest } from './api.js';
 import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
-
-// Room for the price to move between quoting and mining. The contract returns what is not used.
-const SLIPPAGE_PERCENT = 3n;
+import { nowSeconds } from './format.js';
+import { minedReceipt } from './receipt.js';
+import { TIERS, checkRefund, maxPrice } from './tickets.js';
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
@@ -30,7 +30,7 @@ export function createLiveClient() {
     onStage?.('Confirm in your wallet');
     const transaction = await contract[method](...args);
     onStage?.('Waiting for the network');
-    return transaction.wait();
+    return minedReceipt(transaction);
   }
 
   const tier = (t) =>
@@ -109,23 +109,26 @@ export function createLiveClient() {
     },
     async getEvent(id) {
       try {
-        return await readEvent(id);
+        const event = await readEvent(id);
+        const offered = TIERS.filter(({ key }) => event.tiers[key]);
+        await Promise.all(offered.map(async ({ key, id: tierId }) => { event.tiers[key].quote = await reader.quote(id, tierId); }));
+        return event;
       } catch (error) {
-        if (error.revert?.name === 'UnknownEvent') throw new AppError('There is no event with this number.');
+        // INVALID_ARGUMENT: the address bar holds something that is not a number.
+        if (error.revert?.name === 'UnknownEvent' || error.code === 'INVALID_ARGUMENT') throw new AppError('There is no event with this number.');
         throw error;
       }
     },
 
     // ------------------------------------------------------------ tickets
-    async buy({ event, tier: { key, id: tierId }, onStage }) {
+    async buy({ event, tier: { key, id: tierId }, shownPrice, onStage }) {
       let proof = [];
       if (key === 'vip') {
         onStage?.('Checking the VIP list');
         ({ proof } = await signedRequest(await signer(), 'GET', `/api/events/${event.id}/vip-proof`));
       }
-      const price = await reader.quote(event.id, tierId);
-      const maxPrice = (price * (100n + SLIPPAGE_PERCENT)) / 100n;
-      const receipt = await send(onStage, 'buyTicket', event.id, tierId, maxPrice, proof, { value: maxPrice });
+      const limit = maxPrice(await reader.quote(event.id, tierId), shownPrice);
+      const receipt = await send(onStage, 'buyTicket', event.id, tierId, limit, proof, { value: limit });
       const { args } = parsed(receipt, 'TicketPurchased');
       return { tokenId: args.tokenId.toString(), price: args.price };
     },
@@ -143,15 +146,22 @@ export function createLiveClient() {
       );
     },
     credits: (account) => reader.credits(account),
-    refund: (tokenId, onStage) => send(onStage, 'refundTicket', tokenId),
+    /** Return a ticket from `myTickets`. Resolves to the amount credited. */
+    async refund({ tokenId, refund }, onStage) {
+      checkRefund(await reader.refundQuote(tokenId), refund);
+      const receipt = await send(onStage, 'refundTicket', tokenId);
+      return parsed(receipt, 'TicketRefunded').args.amount;
+    },
     withdraw: (account, onStage) => send(onStage, 'withdraw', account),
 
     // ------------------------------------------------------------ door
     /** Ask the server for a one-time challenge and have the holder's wallet sign it. */
     async doorCode(tokenId, account) {
-      const message = await request('POST', '/api/checkin/challenge', { body: { tokenId, holder: account } });
+      const { expiresIn, ...message } = await request('POST', '/api/checkin/challenge', { body: { tokenId, holder: account } });
+      // Counted on this device's clock, which may be minutes away from the server's.
+      const expiresAt = nowSeconds() + expiresIn;
       const signature = await (await signer()).signTypedData(checkInDomain(config.chainId, config.contractAddress), CHECK_IN_TYPES, message);
-      return { text: encodeDoorCode({ ...message, signature }), expiresAt: message.expiresAt };
+      return { text: encodeDoorCode({ ...message, signature }), expiresAt };
     },
     checkIn: async (code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { code }),
 

@@ -10,7 +10,7 @@ Event tickets as ERC-721 tokens on the Sepolia testnet. Prices follow demand, VI
 
 - **Dynamic pricing.** Each ticket's price is a pure function of seats sold and time left, between a floor and a cap. Buyers set a maximum price, and any excess ETH comes back in the same transaction.
 - **VIP verification.** The organiser publishes a Merkle root. A proof is bound to the chain, contract, event and wallet.
-- **Solvent refunds.** 90%, 60% or 30% of the price paid, depending on timing, and 100% if the event is cancelled. Organisers are paid only after the event has settled.
+- **Solvent refunds.** 90%, 60% or 30% of the price paid, depending on timing, and 100% if the event is cancelled. Organisers are paid 3 days after the event ends, or after a cancellation only what is not owed to holders of unused tickets.
 - **One-time door codes.** The holder signs a nonce that lasts 60 seconds. The server checks the signature, ownership and ticket status, then records the check-in on chain.
 - **Organiser tools.** Create events, publish VIP lists, authorise door staff, cancel and collect proceeds.
 - **Demo mode.** The app runs without a wallet or contract on made-up data, labelled as a demo on every page.
@@ -93,12 +93,13 @@ For Sepolia, follow [docs/deployment.md](docs/deployment.md).
 ```sh
 cd contracts && make test    # unit, fuzz and invariant tests
 cd backend && npm test       # API, check-in, pricing, Merkle and ABI tests
+cd frontend && npm test      # money, date and transaction helpers
 cd frontend && npm run build
 ```
 
 The Solidity and JavaScript pricing code read the same [test vectors](contracts/test/vectors), and so do the VIP leaf and proof code. A backend test compares `shared/abi.js` with the contract source. CI runs all of this on every push.
 
-The frontend has no automated tests.
+The frontend tests cover helper functions, and buying and returning a ticket against a stubbed contract. Pages, wallet prompts and the camera have no automated tests.
 
 ## Limits
 

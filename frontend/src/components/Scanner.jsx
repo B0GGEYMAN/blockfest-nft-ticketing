@@ -17,6 +17,7 @@ export default function Scanner({ onCode, onStop }) {
     let stream;
     let timer;
     let stopped = false;
+    const stopCamera = () => stream?.getTracks().forEach((track) => track.stop());
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -39,11 +40,12 @@ export default function Scanner({ onCode, onStop }) {
       try {
         if (!navigator.mediaDevices) throw new DOMException('', 'NotFoundError');
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
-        if (stopped) return stream.getTracks().forEach((track) => track.stop());
+        if (stopped) return stopCamera();
         video.current.srcObject = stream;
         await video.current.play();
         look();
       } catch (failure) {
+        stopCamera(); // it may be on already, for example when a phone in power saving refuses to play video
         if (!stopped) setError(CAMERA_ERRORS[failure.name] ?? 'The camera did not start. Paste the code below instead.');
       }
     }
@@ -52,7 +54,7 @@ export default function Scanner({ onCode, onStop }) {
     return () => {
       stopped = true;
       clearTimeout(timer);
-      stream?.getTracks().forEach((track) => track.stop());
+      stopCamera();
     };
   }, [onCode]);
 

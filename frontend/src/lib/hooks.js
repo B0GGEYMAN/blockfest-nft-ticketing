@@ -15,14 +15,18 @@ export function useRoute() {
 }
 
 /**
- * Load data and expose { data, error, loading, reload }. Results of an outdated load are dropped.
+ * Load data and expose { data, error, loading, reload }. Results of an outdated load are dropped, and
+ * a failed reload keeps the data that is already there.
  * `load` must be memoised with useCallback; pass null to load nothing yet.
  */
 export function useLoad(load) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const latest = useRef(0);
+  const current = useRef(null); // the `load` whose data belongs on the page
 
   const reload = useCallback(async () => {
+    // An action started before `load` changed, for example by another wallet, still holds the old reload.
+    if (load !== current.current) return;
     const ticket = ++latest.current;
     if (!load) return setState({ data: null, error: null, loading: false });
     setState((previous) => ({ ...previous, error: null, loading: true }));
@@ -30,17 +34,18 @@ export function useLoad(load) {
       const data = await load();
       if (ticket === latest.current) setState({ data, error: null, loading: false });
     } catch (error) {
-      if (ticket === latest.current) setState({ data: null, error: explain(error), loading: false });
+      if (ticket === latest.current) setState((previous) => ({ data: previous.data, error: explain(error), loading: false }));
     }
   }, [load]);
 
   useEffect(() => {
+    current.current = load;
     setState({ data: null, error: null, loading: true });
     reload();
     return () => {
       latest.current += 1;
     };
-  }, [reload]);
+  }, [load, reload]);
 
   return { ...state, reload };
 }

@@ -32,8 +32,9 @@ export function createFirestoreStore({ now }) {
       });
     },
     getEvent: (id) => read(db.collection('events').doc(id)),
+    /** The 500 latest events, in order of start time. */
     async listEvents() {
-      const snapshot = await db.collection('events').orderBy('startTime').limit(500).get();
+      const snapshot = await db.collection('events').orderBy('startTime').limitToLast(500).get();
       return snapshot.docs.map((doc) => doc.data());
     },
     async putEvent(event) {

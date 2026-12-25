@@ -7,7 +7,7 @@
 | Threat | Handling |
 | --- | --- |
 | Reentrancy through ETH transfers or `onERC721Received` | State is written before external calls, and `buyTicket`, `refundTicket` and `withdraw` share a reentrancy guard |
-| Refunds that cannot be paid | Payments stay in per-event escrow until 3 days after the event; escrow never drops below what live tickets are owed |
+| Refunds that cannot be paid | Payments stay in per-event escrow until 3 days after the event or until it is cancelled; escrow never drops below what live, unused tickets are owed |
 | Refunding twice, or after entry | The ticket is burned on refund, and used tickets are refused |
 | Price moving before a purchase is mined | `maxPrice` from the buyer |
 | Reusing a VIP proof elsewhere | The leaf contains chain, contract, event and wallet |
@@ -38,6 +38,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 
 - **Organisers** can run a poor event or none at all and still be paid if nobody cancels it. The admin can cancel until 3 days after the event, which returns the money for unused tickets.
 - **Organisers and scanners** can check in a ticket without the guest being there. That removes the guest's refund if the event is cancelled afterwards.
+- **A dishonest organiser can collect early.** From 12 hours before the start they can check in every ticket themselves, cancel the event and collect the whole escrow at once, before anything has taken place. The admin cannot undo this, so give `ORGANISER_ROLE` only to people you trust.
 - **After a cancellation** the organiser keeps the retained share of refunds made before it.
 - **The admin** can cancel any unsettled event and pause sales, but cannot take funds. Use a multisig for anything beyond a demo.
 - **An organiser who loses their wallet** loses access to its events and proceeds; there is no recovery.

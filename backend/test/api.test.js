@@ -72,6 +72,49 @@ test('VIP proofs go only to listed wallets, and only once the root is on chain',
   assert.equal((await proof(BOB)).body.error.code, 'not_on_list');
 });
 
+test('an unpublished new VIP list does not block the published one', async () => {
+  const h = createHarness();
+  const proof = (as) => h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as });
+  const put = async (addresses) => (await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses } })).body.root;
+
+  h.chain.events[1].vipRoot = await put([ALICE, ORGANISER]);
+  // The organiser uploads a list and declines the transaction, twice.
+  await put([BOB]);
+  const latest = await put([BOB, ORGANISER]);
+  assert.equal((await proof(ALICE)).status, 200);
+  assert.equal((await proof(BOB)).body.error.code, 'not_on_list');
+
+  h.chain.events[1].vipRoot = latest;
+  assert.equal((await proof(BOB)).status, 200);
+  assert.equal((await proof(ALICE)).body.error.code, 'not_on_list');
+});
+
+test('a VIP list whose transaction is on its way survives the next upload', async () => {
+  const h = createHarness();
+  const proof = async (as) => (await h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as })).status;
+  const put = async (addresses) => (await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses } })).body.root;
+
+  h.chain.events[1].vipRoot = await put([ALICE]);
+  const onItsWay = await put([BOB]);
+  await put([ORGANISER]);
+  await put([ORGANISER]); // the same list again, as after a declined transaction
+  assert.equal(await proof(ALICE), 200);
+  h.chain.events[1].vipRoot = onItsWay;
+  assert.equal(await proof(BOB), 200);
+});
+
+test('repeated proof requests do not hash the whole VIP list again', async () => {
+  const h = createHarness();
+  const members = Array.from({ length: 200 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`);
+  const { body } = await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses: members } });
+  h.chain.events[1].vipRoot = body.root;
+  let hashed = 0;
+  const { vipLeaf } = h.chain;
+  h.chain.vipLeaf = (...args) => (hashed++, vipLeaf(...args));
+  for (const as of [members[0], members[1], members[199], BOB]) await h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as });
+  assert.ok(hashed <= members.length, `${hashed} leaves hashed for 4 requests`);
+});
+
 test('metadata is validated and pinned for organisers only', async () => {
   const h = createHarness();
   const pin = (as, body) => h.call('post', '/api/metadata', { as, body });
@@ -107,9 +150,23 @@ test('metadata is fetched only from the IPFS gateway', async () => {
   assert.deepEqual(urls, [`https://gw.example/ipfs/${CID}/1.json`]);
 });
 
+test('oversized metadata is abandoned, even when the gateway does not announce its size', { timeout: 5_000 }, async () => {
+  let sent = 0;
+  const endless = () => new Response(new ReadableStream({
+    pull(controller) {
+      sent += 16_384;
+      if (sent > 50_000_000) return controller.close();
+      controller.enqueue(new Uint8Array(16_384).fill(32));
+    },
+  }));
+  const ipfs = createIpfs({ jwt: '', gateway: 'https://gw.example/ipfs/', log, fetch: async () => endless() });
+  assert.equal(await ipfs.fetchMetadata(`ipfs://${CID}`), null);
+  assert.ok(sent < 200_000, `read ${sent} bytes`);
+});
+
 test('configuration errors are reported together and never echo secrets', () => {
-  assert.throws(() => loadConfig({ SCANNER_PRIVATE_KEY: 'hunter2', SESSION_SECRET: 'short', CORS_ORIGINS: '*' }), (error) => {
-    for (const name of ['CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
+  assert.throws(() => loadConfig({ SCANNER_PRIVATE_KEY: 'hunter2', SESSION_SECRET: 'short', CORS_ORIGINS: '*', IPFS_GATEWAY: 'https://gw.example/ipfs' }), (error) => {
+    for (const name of ['IPFS_GATEWAY', 'CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
     return !error.message.includes('hunter2');
   });
   const config = loadConfig({ SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` });
@@ -120,4 +177,14 @@ test('unexpected errors do not leak details', () => {
   const { status, body } = toErrorResponse(new Error('RPC https://node/secret-key failed'), log);
   assert.equal(status, 500);
   assert.ok(!JSON.stringify(body).includes('secret-key'));
+});
+
+test('errors that blame the request keep their status', () => {
+  // Express reports a badly encoded path such as /api/events/%E0%A4%A like this.
+  const badPath = Object.assign(new URIError("Failed to decode param '%E0%A4%A'"), { status: 400 });
+  assert.equal(toErrorResponse(badPath, log).status, 400);
+  const badCharset = Object.assign(new Error('unsupported charset'), { status: 415, type: 'charset.unsupported' });
+  assert.equal(toErrorResponse(badCharset, log).status, 415);
+  const upstream = Object.assign(new Error('secret-key'), { status: 503 });
+  assert.equal(toErrorResponse(upstream, log).status, 500);
 });

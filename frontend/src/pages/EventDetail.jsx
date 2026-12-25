@@ -11,26 +11,26 @@ import { TIERS, currentPrice, saleBlock } from '../lib/tickets.js';
 
 const DAY = 86_400;
 
-function Offer({ event, tierInfo, onBought }) {
+function Offer({ event, tierInfo, reload }) {
   const { client, account, rightNetwork, connect } = useWallet();
   const { stage, error, run } = useAction();
   const [bought, setBought] = useState(null);
   const tier = event.tiers[tierInfo.key];
   const block = saleBlock(event, tier) ?? (tierInfo.key === 'vip' && !event.vipListPublished ? 'VIP list not published yet' : null);
   const left = tier.supply - tier.sold;
+  const price = currentPrice(event, tier);
 
   const buy = async () => {
-    const ticket = await run((onStage) => client.buy({ event, tier: tierInfo, account, onStage }));
-    if (!ticket) return;
-    setBought(ticket);
-    onBought();
+    const ticket = await run((onStage) => client.buy({ event, tier: tierInfo, account, shownPrice: price, onStage }));
+    if (ticket) setBought(ticket);
+    reload(); // also after a failure, which may mean that the price or the seats have changed
   };
 
   return (
     <section className={`offer ${tierInfo.key}${bought ? ' torn' : ''}`} aria-labelledby={`offer-${tierInfo.key}`}>
       <div className="offer-main">
         <h2 id={`offer-${tierInfo.key}`}>{tierInfo.label}</h2>
-        <p className="offer-price">{formatEth(currentPrice(event, tier))}</p>
+        <p className="offer-price">{formatEth(price)}</p>
         <p>{left.toString()} of {tier.supply.toString()} seats left. The price stays between {formatEth(tier.floor)} and {formatEth(tier.cap)}.</p>
         {tierInfo.key === 'vip' && <p>Only wallets on the organiser's VIP list can buy this ticket.</p>}
       </div>
@@ -80,9 +80,9 @@ export default function EventDetail({ param }) {
   const { client } = useWallet();
   const load = useCallback(() => client.getEvent(param), [client, param]);
   const { data: event, error, loading, reload } = useLoad(load);
-  useNow(15); // keeps the displayed prices current
+  useNow(15); // keeps the countdown and the sale status current
 
-  if (error) return <section className="page"><LoadError error={error} onRetry={reload}><a className="button quiet" href="#/events">See all events</a></LoadError></section>;
+  if (error && !event) return <section className="page"><LoadError error={error} onRetry={reload}><a className="button quiet" href="#/events">See all events</a></LoadError></section>;
   if (loading && !event) return <section className="page"><TicketSkeleton count={2} label="Loading event" /></section>;
 
   const { general, vip } = event.tiers;
@@ -102,18 +102,21 @@ export default function EventDetail({ param }) {
           {event.metadata?.description && <p>{event.metadata.description}</p>}
           <p className="hint">Organised by <span title={event.organiser}>{shortAddress(event.organiser)}</span>. Up to {event.maxPerWallet} tickets per wallet.</p>
         </header>
+        {error && (
+          <Notice kind="error">Seats and prices below may be out of date. {error} <button className="link" onClick={reload}>Try again</button></Notice>
+        )}
         {event.cancelled && (
           <Notice kind="warning">This event was cancelled. If you hold an unused ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
         )}
         {TIERS.filter(({ key }) => event.tiers[key]).map((tierInfo) => (
-          <Offer key={tierInfo.key} event={event} tierInfo={tierInfo} onBought={reload} />
+          <Offer key={tierInfo.key} event={event} tierInfo={tierInfo} reload={reload} />
         ))}
         <div className="columns">
           <section>
             <h2>If you change your mind</h2>
             <p>Refunds are a share of the price you paid, not of the current price. Whoever holds the ticket gets the refund.</p>
             <RefundTimeline event={event} />
-            <p>If the event is cancelled, unused tickets are refunded in full. The organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
+            <p>If the event is cancelled, unused tickets are refunded in full. Otherwise the organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
           </section>
           {sample.supply > 1n && !event.cancelled && (
             <section>

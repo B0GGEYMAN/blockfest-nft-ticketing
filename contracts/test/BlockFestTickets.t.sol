@@ -473,6 +473,22 @@ contract BlockFestTicketsTest is Fixture {
         tickets.withdraw(payable(alice));
     }
 
+    function test_RejectedWithdrawalKeepsTheCredit() public {
+        uint256 tokenId = _buy(alice);
+        vm.startPrank(alice);
+        uint256 amount = tickets.refundTicket(tokenId);
+
+        // The ticket contract has no receive function, so it stands in for any wallet that rejects ether.
+        vm.expectRevert(BlockFestTickets.EtherTransferFailed.selector);
+        tickets.withdraw(payable(address(tickets)));
+        assertEq(tickets.credits(alice), amount);
+
+        tickets.withdraw(payable(bob));
+        vm.stopPrank();
+        assertEq(bob.balance, amount);
+        assertEq(tickets.credits(alice), 0);
+    }
+
     // ---------------------------------------------------------------- check-in
 
     function test_CheckInMarksTheTicketUsed() public {

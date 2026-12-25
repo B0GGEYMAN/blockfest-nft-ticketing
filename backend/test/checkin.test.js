@@ -29,6 +29,13 @@ test('a fresh code admits the holder once', async () => {
   assertError(await challenge(h), 409, 'already_used');
 });
 
+test('a challenge says how long it lasts, for phones whose clock is wrong', async () => {
+  const h = createHarness();
+  const { body } = await challenge(h);
+  assert.equal(body.expiresIn, 60);
+  assert.equal(body.expiresAt, h.clock.now + 60);
+});
+
 test('two scanners racing on one code produce one check-in', async () => {
   const h = createHarness();
   const code = await doorCode(h);
@@ -95,6 +102,28 @@ test('a failed transaction frees the ticket for a new code', async () => {
   h.chain.outcome = { confirmed: true };
   assertError(await scan(h, code), 409, 'code_spent');
   assert.equal((await scan(h, await doorCode(h))).status, 200);
+});
+
+test('a guest checked in on chain is admitted even if the lock cannot be removed', async () => {
+  const h = createHarness();
+  const code = await doorCode(h);
+  const { take } = h.store;
+  h.store.take = async (kind, key) => {
+    if (kind === 'lock') throw new Error('store is down');
+    return take(kind, key);
+  };
+  const result = await scan(h, code);
+  assert.equal(h.chain.tickets[7].used, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.status, 'admitted');
+});
+
+test('a store that hangs does not delay an admission that is on chain', { timeout: 1_000 }, async () => {
+  const h = createHarness();
+  const code = await doorCode(h);
+  const { take } = h.store;
+  h.store.take = (kind, key) => (kind === 'lock' ? new Promise(() => {}) : take(kind, key));
+  assert.equal((await scan(h, code)).body.status, 'admitted');
 });
 
 test('no codes are issued for missing tickets, other wallets, cancelled events or closed doors', async () => {

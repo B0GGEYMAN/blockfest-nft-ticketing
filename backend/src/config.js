@@ -31,6 +31,8 @@ export function loadConfig(env) {
   check(config.corsOrigins.length > 0, 'CORS_ORIGINS must list at least one origin');
   check(config.sessionSecret.length >= 32, 'SESSION_SECRET must be at least 32 characters');
   check(URL.canParse(config.rpcUrl), 'RPC_URL must be a URL');
+  // Without the final slash, resolving a CID against the gateway would drop the last part of its path.
+  check(URL.canParse(config.ipfsGateway) && new URL(config.ipfsGateway).pathname.endsWith('/'), 'IPFS_GATEWAY must be a URL ending in /');
   check(ADDRESS.test(config.contractAddress), 'CONTRACT_ADDRESS must be the deployed contract address');
   check(/^0x[0-9a-fA-F]{64}$/.test(config.scannerPrivateKey), 'SCANNER_PRIVATE_KEY must be a 0x-prefixed 32-byte key');
   check(['memory', 'firestore'].includes(config.store), 'STORE must be "memory" or "firestore"');
