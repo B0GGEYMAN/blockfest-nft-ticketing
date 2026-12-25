@@ -1,4 +1,4 @@
-import { AbiCoder, Contract, JsonRpcProvider, Wallet, concat, getAddress, keccak256, verifyMessage, verifyTypedData } from 'ethers';
+import { AbiCoder, Contract, FetchRequest, JsonRpcProvider, Wallet, concat, getAddress, keccak256, verifyMessage, verifyTypedData } from 'ethers';
 import { BLOCKFEST_ABI, TIER } from '../../shared/abi.js';
 import { CHECK_IN_TYPES, checkInDomain } from '../../shared/checkin.js';
 import { wasMined } from './confirmation.js';
@@ -29,8 +29,11 @@ export const recoverCheckInSigner = (domain, message, signature) =>
   recover(() => verifyTypedData(domain, CHECK_IN_TYPES, message, signature));
 
 /** Everything the services need from Ethereum. Addresses are lower-case, times are numbers, ids are strings. */
-export async function createChain({ rpcUrl, chainId, contractAddress, scannerPrivateKey }) {
-  const provider = new JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
+export async function createChain({ rpcUrl, chainId, contractAddress, scannerPrivateKey, rpcTimeoutMs = 10_000 }) {
+  // ethers waits 5 minutes by default, and a check-in that hangs holds up all the ones queued behind it.
+  const rpc = new FetchRequest(rpcUrl);
+  rpc.timeout = rpcTimeoutMs;
+  const provider = new JsonRpcProvider(rpc, chainId, { staticNetwork: true });
   const relay = new Wallet(scannerPrivateKey, provider);
   const contract = new Contract(contractAddress, BLOCKFEST_ABI, relay);
   const domain = checkInDomain(chainId, contractAddress);

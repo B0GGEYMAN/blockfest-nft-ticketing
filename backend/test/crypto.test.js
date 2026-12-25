@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { buildVipTree } from '../../shared/merkle.js';
 import { checkInDomain, CHECK_IN_TYPES } from '../../shared/checkin.js';
@@ -35,4 +37,15 @@ test('a door code signed by a real wallet recovers to that wallet only', { skip 
 
 test('ethers parses every ABI entry', { skip }, () => {
   assert.equal(new ethers.Interface(BLOCKFEST_ABI).fragments.length, BLOCKFEST_ABI.length);
+});
+
+test('an RPC node that stops answering fails quickly', { skip, timeout: 10_000 }, async (t) => {
+  const silent = createServer(() => {}).listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  t.after(() => {
+    silent.closeAllConnections();
+    silent.close();
+  });
+  const config = { rpcUrl: `http://127.0.0.1:${silent.address().port}`, chainId: 1, contractAddress: `0x${'11'.repeat(20)}`, scannerPrivateKey: `0x${'11'.repeat(32)}` };
+  await assert.rejects(chain.createChain({ ...config, rpcTimeoutMs: 200 }), { code: 'TIMEOUT' });
 });
