@@ -1,0 +1,8 @@
+{
+  "name": "blockfest-shared",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ABI, pricing, VIP list and door-code logic used by both the backend and the frontend. No dependencies.",
+  "type": "module",
+  "license": "MIT"
+}

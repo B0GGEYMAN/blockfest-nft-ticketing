@@ -1,0 +1,128 @@
+import { useCallback, useState } from 'react';
+import { REFUND_CUTOFF, SETTLEMENT_DELAY } from '../../../shared/pricing.js';
+import { useWallet } from '../lib/wallet.js';
+import { ActionButton } from '../components/ActionButton.jsx';
+import BlockArt from '../components/BlockArt.jsx';
+import PriceLab from '../components/PriceLab.jsx';
+import { LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
+import { formatDateTime, formatDay, formatEth, shortAddress, timeUntil } from '../lib/format.js';
+import { useAction, useLoad, useNow } from '../lib/hooks.js';
+import { TIERS, currentPrice, saleBlock } from '../lib/tickets.js';
+
+const DAY = 86_400;
+
+function Offer({ event, tierInfo, onBought }) {
+  const { client, account, rightNetwork, connect } = useWallet();
+  const { stage, error, run } = useAction();
+  const [bought, setBought] = useState(null);
+  const tier = event.tiers[tierInfo.key];
+  const block = saleBlock(event, tier) ?? (tierInfo.key === 'vip' && !event.vipListPublished ? 'VIP list not published yet' : null);
+  const left = tier.supply - tier.sold;
+
+  const buy = async () => {
+    const ticket = await run((onStage) => client.buy({ event, tier: tierInfo, account, onStage }));
+    if (!ticket) return;
+    setBought(ticket);
+    onBought();
+  };
+
+  return (
+    <section className={`offer ${tierInfo.key}${bought ? ' torn' : ''}`} aria-labelledby={`offer-${tierInfo.key}`}>
+      <div className="offer-main">
+        <h2 id={`offer-${tierInfo.key}`}>{tierInfo.label}</h2>
+        <p className="offer-price">{formatEth(currentPrice(event, tier))}</p>
+        <p>{left.toString()} of {tier.supply.toString()} seats left. The price stays between {formatEth(tier.floor)} and {formatEth(tier.cap)}.</p>
+        {tierInfo.key === 'vip' && <p>Only wallets on the organiser's VIP list can buy this ticket.</p>}
+      </div>
+      <div className="offer-stub">
+        {bought ? (
+          <div role="status">
+            <strong>Ticket {bought.tokenId} is yours</strong>
+            <span>You paid {formatEth(bought.price)}.</span>
+            <a className="button" href="#/tickets">See my tickets</a>
+          </div>
+        ) : block ? (
+          <strong>{block}</strong>
+        ) : !account ? (
+          <button className="button" onClick={connect}>Connect wallet to buy</button>
+        ) : (
+          <ActionButton stage={stage} disabled={!rightNetwork} onClick={buy}>Buy {tierInfo.label} ticket</ActionButton>
+        )}
+      </div>
+      {error && <Notice kind="error">{error}</Notice>}
+    </section>
+  );
+}
+
+function RefundTimeline({ event }) {
+  const now = useNow(60);
+  const cutoff = event.startTime - Number(REFUND_CUTOFF);
+  const steps = [
+    { share: '90% back', until: event.startTime - 14 * DAY },
+    { share: '60% back', until: event.startTime - 7 * DAY },
+    { share: '30% back', until: cutoff },
+    { share: 'No refund', until: Infinity },
+  ];
+  const current = steps.findIndex((step) => now <= step.until);
+  return (
+    <ol className="refund-timeline">
+      {steps.map((step, i) => (
+        <li key={step.share} className={i < current ? 'past' : undefined} aria-current={i === current ? 'step' : undefined}>
+          <strong>{step.share}</strong>
+          <span>{step.until === Infinity ? `after ${formatDateTime(cutoff)}` : `until ${formatDay(step.until)}`}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function EventDetail({ param }) {
+  const { client } = useWallet();
+  const load = useCallback(() => client.getEvent(param), [client, param]);
+  const { data: event, error, loading, reload } = useLoad(load);
+  useNow(15); // keeps the displayed prices current
+
+  if (error) return <section className="page"><LoadError error={error} onRetry={reload}><a className="button quiet" href="#/events">See all events</a></LoadError></section>;
+  if (loading && !event) return <section className="page"><TicketSkeleton count={2} label="Loading event" /></section>;
+
+  const { general, vip } = event.tiers;
+  const sample = general ?? vip;
+  const daysLeft = Math.min(60, Math.max(0, Math.floor((event.startTime - Date.now() / 1000) / DAY)));
+
+  return (
+    <>
+      <div className="event-banner"><BlockArt seed={event.id} columns={24} rows={4} muted={event.cancelled} /></div>
+      <article className="page event-page">
+        <header>
+          <h1>{event.name}</h1>
+          <p className="lead">
+            {formatDateTime(event.startTime)}, {timeUntil(event.startTime)}
+            {event.metadata?.venue && <><br />{event.metadata.venue}</>}
+          </p>
+          {event.metadata?.description && <p>{event.metadata.description}</p>}
+          <p className="hint">Organised by <span title={event.organiser}>{shortAddress(event.organiser)}</span>. Up to {event.maxPerWallet} tickets per wallet.</p>
+        </header>
+        {event.cancelled && (
+          <Notice kind="warning">This event was cancelled. If you hold an unused ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
+        )}
+        {TIERS.filter(({ key }) => event.tiers[key]).map((tierInfo) => (
+          <Offer key={tierInfo.key} event={event} tierInfo={tierInfo} onBought={reload} />
+        ))}
+        <div className="columns">
+          <section>
+            <h2>If you change your mind</h2>
+            <p>Refunds are a share of the price you paid, not of the current price. Whoever holds the ticket gets the refund.</p>
+            <RefundTimeline event={event} />
+            <p>If the event is cancelled, unused tickets are refunded in full. The organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
+          </section>
+          {sample.supply > 1n && !event.cancelled && (
+            <section>
+              <h2>What it could cost later</h2>
+              <PriceLab tier={sample} initialSold={Math.min(Number(sample.sold), Number(sample.supply) - 1)} initialDays={daysLeft} caption={`${general ? 'General' : 'VIP'} tickets for this event, starting from today's numbers.`} />
+            </section>
+          )}
+        </div>
+      </article>
+    </>
+  );
+}

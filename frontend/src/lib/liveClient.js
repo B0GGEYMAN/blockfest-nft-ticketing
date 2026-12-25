@@ -1,0 +1,213 @@
+import { BrowserProvider, Contract, JsonRpcProvider, toQuantity } from 'ethers';
+import { BLOCKFEST_ABI, TIER } from '../../../shared/abi.js';
+import { CHECK_IN_TYPES, checkInDomain, encodeDoorCode } from '../../../shared/checkin.js';
+import { request, signOut, signedRequest } from './api.js';
+import { config, networkName } from './config.js';
+import { AppError } from './errors.js';
+
+// Room for the price to move between quoting and mining. The contract returns what is not used.
+const SLIPPAGE_PERCENT = 3n;
+
+/** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
+export function createLiveClient() {
+  const provider = new JsonRpcProvider(config.rpcUrl, config.chainId, { staticNetwork: true });
+  const reader = new Contract(config.contractAddress, BLOCKFEST_ABI, provider);
+  const wallet = globalThis.ethereum;
+
+  async function signer() {
+    if (!wallet) throw new AppError('No wallet found. Install MetaMask or another browser wallet.');
+    const browser = new BrowserProvider(wallet);
+    // On another network this address may not be a contract, and the payment would be lost.
+    if (Number((await browser.getNetwork()).chainId) !== config.chainId) throw new AppError(`Switch your wallet to ${networkName} first.`);
+    return browser.getSigner();
+  }
+
+  /** Send a contract transaction, wait for it to be mined and return its receipt. */
+  async function send(onStage, method, ...args) {
+    const contract = new Contract(config.contractAddress, BLOCKFEST_ABI, await signer());
+    // A dry run first: it explains why a call would fail before the wallet opens or any gas is spent.
+    await contract[method].staticCall(...args);
+    onStage?.('Confirm in your wallet');
+    const transaction = await contract[method](...args);
+    onStage?.('Waiting for the network');
+    return transaction.wait();
+  }
+
+  const tier = (t) =>
+    t.supply === 0n ? null : { base: t.basePrice, floor: t.floorPrice, cap: t.capPrice, supply: t.supply, sold: t.sold };
+
+  async function readEvent(id, indexed) {
+    const [e, general, vip] = await Promise.all([reader.eventInfo(id), reader.tierInfo(id, TIER.GENERAL), reader.tierInfo(id, TIER.VIP)]);
+    return {
+      id: String(id),
+      name: e.name,
+      organiser: e.organiser.toLowerCase(),
+      startTime: Number(e.startTime),
+      endTime: Number(e.endTime),
+      maxPerWallet: Number(e.maxPerWallet),
+      cancelled: e.cancelled,
+      vipListPublished: BigInt(e.vipRoot) !== 0n,
+      metadata: indexed?.get(String(id)) ?? (await fetchMetadata(e.metadataURI)),
+      tiers: { general: tier(general), vip: tier(vip) },
+    };
+  }
+
+  /** Descriptions already loaded by the backend. The app works without them. */
+  async function indexedMetadata() {
+    if (!config.apiUrl) return new Map();
+    const { events } = await request('GET', '/api/events').catch(() => ({ events: [] }));
+    return new Map(events.filter((e) => e.metadata).map((e) => [e.id, e.metadata]));
+  }
+
+  const client = {
+    demo: false,
+
+    // ------------------------------------------------------------ wallet
+    hasWallet: Boolean(wallet),
+    async connect() {
+      if (!wallet) throw new AppError('No wallet found. Install MetaMask or another browser wallet.');
+      await wallet.request({ method: 'eth_requestAccounts' });
+    },
+    async walletState() {
+      if (!wallet) return { account: null, rightNetwork: true };
+      const [accounts, chainId] = await Promise.all([wallet.request({ method: 'eth_accounts' }), wallet.request({ method: 'eth_chainId' })]);
+      return { account: accounts[0]?.toLowerCase() ?? null, rightNetwork: Number(chainId) === config.chainId };
+    },
+    watchWallet(onChange) {
+      if (!wallet?.on) return () => {};
+      const changed = () => {
+        signOut();
+        onChange();
+      };
+      wallet.on('accountsChanged', changed);
+      wallet.on('chainChanged', changed);
+      return () => {
+        wallet.removeListener('accountsChanged', changed);
+        wallet.removeListener('chainChanged', changed);
+      };
+    },
+    async switchNetwork() {
+      const chainId = toQuantity(config.chainId);
+      try {
+        await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
+      } catch (error) {
+        // 4902: the wallet does not know this network yet.
+        if ((error.data?.originalError?.code ?? error.code) !== 4902) throw error;
+        await wallet.request({
+          method: 'wallet_addEthereumChain',
+          params: [{ chainId, chainName: networkName, rpcUrls: [config.rpcUrl], blockExplorerUrls: [config.explorerUrl], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 } }],
+        });
+      }
+    },
+
+    // ------------------------------------------------------------ events
+    async listEvents() {
+      const [next, indexed] = await Promise.all([reader.nextEventId(), indexedMetadata()]);
+      const newest = Number(next) - 1;
+      const ids = Array.from({ length: Math.min(newest, 50) }, (_, i) => newest - i);
+      return Promise.all(ids.map((id) => readEvent(id, indexed)));
+    },
+    async getEvent(id) {
+      try {
+        return await readEvent(id);
+      } catch (error) {
+        if (error.revert?.name === 'UnknownEvent') throw new AppError('There is no event with this number.');
+        throw error;
+      }
+    },
+
+    // ------------------------------------------------------------ tickets
+    async buy({ event, tier: { key, id: tierId }, onStage }) {
+      let proof = [];
+      if (key === 'vip') {
+        onStage?.('Checking the VIP list');
+        ({ proof } = await signedRequest(await signer(), 'GET', `/api/events/${event.id}/vip-proof`));
+      }
+      const price = await reader.quote(event.id, tierId);
+      const maxPrice = (price * (100n + SLIPPAGE_PERCENT)) / 100n;
+      const receipt = await send(onStage, 'buyTicket', event.id, tierId, maxPrice, proof, { value: maxPrice });
+      const { args } = parsed(receipt, 'TicketPurchased');
+      return { tokenId: args.tokenId.toString(), price: args.price };
+    },
+    async myTickets(account) {
+      const count = Number(await reader.balanceOf(account));
+      const ids = await Promise.all(Array.from({ length: count }, (_, i) => reader.tokenOfOwnerByIndex(account, i)));
+      const events = new Map();
+      return Promise.all(
+        ids.map(async (id) => {
+          const [ticket, refund] = await Promise.all([reader.ticketInfo(id), reader.refundQuote(id)]);
+          const eventId = ticket.eventId.toString();
+          if (!events.has(eventId)) events.set(eventId, readEvent(eventId));
+          return { tokenId: id.toString(), event: await events.get(eventId), tierId: Number(ticket.tier), used: ticket.used, paid: ticket.paid, refund };
+        }),
+      );
+    },
+    credits: (account) => reader.credits(account),
+    refund: (tokenId, onStage) => send(onStage, 'refundTicket', tokenId),
+    withdraw: (account, onStage) => send(onStage, 'withdraw', account),
+
+    // ------------------------------------------------------------ door
+    /** Ask the server for a one-time challenge and have the holder's wallet sign it. */
+    async doorCode(tokenId, account) {
+      const message = await request('POST', '/api/checkin/challenge', { body: { tokenId, holder: account } });
+      const signature = await (await signer()).signTypedData(checkInDomain(config.chainId, config.contractAddress), CHECK_IN_TYPES, message);
+      return { text: encodeDoorCode({ ...message, signature }), expiresAt: message.expiresAt };
+    },
+    checkIn: async (code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { code }),
+
+    // ------------------------------------------------------------ organisers
+    isOrganiser: async (account) => reader.hasRole(await reader.ORGANISER_ROLE(), account),
+    async createEvent({ details, metadataURI, terms }, onStage) {
+      let uri = metadataURI;
+      if (!uri) {
+        onStage?.('Saving the description to IPFS');
+        ({ uri } = await signedRequest(await signer(), 'POST', '/api/metadata', details));
+      }
+      const receipt = await send(onStage, 'createEvent', { ...terms, name: details.name, metadataURI: uri });
+      const eventId = parsed(receipt, 'EventCreated').args.eventId.toString();
+      // The index only speeds up browsing, so an event is created even if indexing fails.
+      if (config.apiUrl) await signedRequest(await signer(), 'POST', `/api/events/${eventId}/sync`).catch(console.warn);
+      return eventId;
+    },
+    async publishVipList(eventId, addresses, onStage) {
+      onStage?.('Building the list');
+      const { root, size } = await signedRequest(await signer(), 'PUT', `/api/events/${eventId}/vip-list`, { addresses });
+      await send(onStage, 'setVipRoot', eventId, root);
+      return size;
+    },
+    async doorServer(eventId) {
+      const { relayAddress } = await request('GET', '/api/health');
+      return { address: relayAddress, authorised: await reader.canCheckIn(eventId, relayAddress) };
+    },
+    setScanner: (eventId, address, allowed, onStage) => send(onStage, 'setScanner', eventId, address, allowed),
+    async money(eventId) {
+      const { escrow, liability } = await reader.ledgerInfo(eventId);
+      return { escrow, liability };
+    },
+    cancelEvent: (eventId, onStage) => send(onStage, 'cancelEvent', eventId),
+    releaseProceeds: (eventId, onStage) => send(onStage, 'releaseProceeds', eventId),
+  };
+
+  function parsed(receipt, name) {
+    for (const entry of receipt.logs) {
+      const event = reader.interface.parseLog(entry);
+      if (event?.name === name) return event;
+    }
+    throw new AppError('The transaction went through, but its result could not be read. Reload the page.');
+  }
+
+  return client;
+}
+
+/** Load ipfs:// metadata through the gateway. Missing or broken metadata is not an error. */
+async function fetchMetadata(uri) {
+  if (!uri.startsWith('ipfs://')) return null;
+  try {
+    const response = await fetch(config.ipfsGateway + uri.slice(7), { signal: AbortSignal.timeout(8_000) });
+    const data = await response.json();
+    const text = (value) => (typeof value === 'string' ? value : '');
+    return { description: text(data.description), venue: text(data.venue) };
+  } catch {
+    return null;
+  }
+}

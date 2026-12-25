@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Only the backend talks to Firestore, through the Admin SDK, which these rules do not apply to.
+// Browsers get nothing directly: public event data is served by GET /api/events, and VIP lists and
+// one-time nonces must never be readable.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
