@@ -103,7 +103,7 @@ Endpoints marked "yes" need `Authorization: Bearer <token>` from `/api/auth/veri
 | `PUT /api/events/:id/vip-list` | yes, organiser of the event | Store the list and return its root. The list already on chain keeps working until the new root is published |
 | `GET /api/events/:id/vip-proof` | yes | The signed-in wallet's own proof |
 | `POST /api/metadata` | yes, `ORGANISER_ROLE` | Validate and pin event metadata |
-| `POST /api/checkin/challenge` | | Nonce for a door code |
+| `POST /api/checkin/challenge` | | Nonce for a door code, with its expiry time and its lifetime in seconds |
 | `POST /api/checkin/verify` | yes, scanner for the event | Verify a code and check the ticket in |
 
 Errors look like `{ "error": { "code": "code_expired", "message": "…" } }`. Codes are stable, and messages are written to be shown to people.
