@@ -1,8 +1,7 @@
 import { AbiCoder, Contract, JsonRpcProvider, Wallet, concat, getAddress, keccak256, verifyMessage, verifyTypedData } from 'ethers';
 import { BLOCKFEST_ABI, TIER } from '../../shared/abi.js';
 import { CHECK_IN_TYPES, checkInDomain } from '../../shared/checkin.js';
-
-const CONFIRMATION_WAIT_MS = 45_000;
+import { wasMined } from './confirmation.js';
 
 /** VIP leaf as computed by BlockFestTickets.vipLeaf. */
 export function vipLeaf(chainId, contractAddress, eventId, account) {
@@ -96,16 +95,10 @@ export async function createChain({ rpcUrl, chainId, contractAddress, scannerPri
       (await nullOn('UnknownEvent', () => contract.canCheckIn(eventId, account))) ?? false,
     isOrganiser: (account) => contract.hasRole(organiserRole, account),
 
-    /** Submit a check-in. `confirmed` is false if it was not mined in time; reverts throw. */
+    /** Submit a check-in. `confirmed` is false if it is not known to be mined; reverts throw. */
     async checkIn(tokenId, holder) {
       const transaction = await submit(() => contract.checkIn(tokenId, holder));
-      try {
-        await transaction.wait(1, CONFIRMATION_WAIT_MS);
-        return { hash: transaction.hash, confirmed: true };
-      } catch (error) {
-        if (error.code === 'TIMEOUT') return { hash: transaction.hash, confirmed: false };
-        throw error;
-      }
+      return { hash: transaction.hash, confirmed: await wasMined(transaction) };
     },
   };
 }
