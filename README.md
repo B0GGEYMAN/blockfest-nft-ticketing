@@ -93,12 +93,13 @@ For Sepolia, follow [docs/deployment.md](docs/deployment.md).
 ```sh
 cd contracts && make test    # unit, fuzz and invariant tests
 cd backend && npm test       # API, check-in, pricing, Merkle and ABI tests
+cd frontend && npm test      # money, date and transaction helpers
 cd frontend && npm run build
 ```
 
 The Solidity and JavaScript pricing code read the same [test vectors](contracts/test/vectors), and so do the VIP leaf and proof code. A backend test compares `shared/abi.js` with the contract source. CI runs all of this on every push.
 
-The frontend has no automated tests.
+The frontend tests cover helper functions only. Pages, wallet prompts and the camera have no automated tests.
 
 ## Limits
 
