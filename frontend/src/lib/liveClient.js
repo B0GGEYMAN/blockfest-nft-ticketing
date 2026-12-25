@@ -1,4 +1,4 @@
-import { BrowserProvider, Contract, JsonRpcProvider, toQuantity } from 'ethers';
+import { BrowserProvider, Contract, FetchRequest, JsonRpcProvider, toQuantity } from 'ethers';
 import { BLOCKFEST_ABI, TIER } from '../../../shared/abi.js';
 import { CHECK_IN_TYPES, checkInDomain, encodeDoorCode } from '../../../shared/checkin.js';
 import { request, signOut, signedRequest } from './api.js';
@@ -8,7 +8,7 @@ import { nowSeconds } from './format.js';
 import { minedReceipt } from './receipt.js';
 import { TIERS, maxPrice } from './tickets.js';
 
-const GROUP = 50; // events read at a time, so that a long list does not flood the node
+const GROUP = 50; // events or tickets read at a time, so that a long list does not flood the node
 
 /** Text from the chain can be any bytes, and ethers throws on access if they are not valid. Null in that case. */
 const textOf = (read) => {
@@ -22,7 +22,9 @@ const nameOf = (info, id) => textOf(() => info.name) ?? `Event ${id} (its name c
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
-  const provider = new JsonRpcProvider(config.rpcUrl, config.chainId, { staticNetwork: true });
+  const node = new FetchRequest(config.rpcUrl);
+  node.timeout = 10_000; // ethers waits 5 minutes by default
+  const provider = new JsonRpcProvider(node, config.chainId, { staticNetwork: true });
   const reader = new Contract(config.contractAddress, BLOCKFEST_ABI, provider);
   const wallet = globalThis.ethereum;
 
@@ -65,14 +67,35 @@ export function createLiveClient() {
   }
 
   const newestId = async () => Number(await reader.nextEventId()) - 1;
-  /** Call `read` for a group of events, from `newest` downwards. */
-  const readGroup = (newest, read) => Promise.all(Array.from({ length: Math.min(newest, GROUP) }, (_, i) => read(newest - i)));
+  /** Call `read` for a group of numbers, from `last` downwards. Whatever fails is read once more. */
+  const readGroup = (last, read) => Array.from({ length: Math.min(last, GROUP) }, (_, i) => read(last - i).catch(() => read(last - i)));
 
-  /** Collect what `read` finds for each event, newest first. It returns null for events to leave out. */
-  async function searchEvents(read) {
+  /**
+   * Call `read` for every number from `last` down to 1, one group after another. Returns what it `found`, without
+   * nulls, and how many reads were `missed`, so that one failure does not hide the rest. Throws if nothing could be read.
+   */
+  async function readAll(last, read) {
     const found = [];
-    for (let newest = await newestId(); newest > 0; newest -= GROUP) found.push(...(await readGroup(newest, read)));
-    return found.filter(Boolean);
+    const failures = [];
+    for (let next = last; next > 0; next -= GROUP) {
+      for (const { status, value, reason } of await Promise.allSettled(readGroup(next, read))) {
+        if (status === 'rejected') failures.push(reason);
+        else if (value) found.push(value);
+      }
+    }
+    if (failures.length > 0 && failures.length === last) throw failures[0];
+    return { found, missed: failures.length };
+  }
+
+  let doorAddress; // of the backend's relay account; requested once
+  async function relayAddress() {
+    doorAddress ??= request('GET', '/api/health').then((health) => health.relayAddress);
+    try {
+      return await doorAddress;
+    } catch (error) {
+      doorAddress = undefined; // ask again next time
+      throw error;
+    }
   }
 
   let index; // of the descriptions already loaded by the backend; requested once
@@ -127,10 +150,10 @@ export function createLiveClient() {
     /** A page of events, newest first. `older` is what to pass for the next page, or null. */
     async listEvents(from) {
       const newest = from ?? (await newestId());
-      return { events: await readGroup(newest, readEvent), older: newest > GROUP ? newest - GROUP : null };
+      return { events: await Promise.all(readGroup(newest, readEvent)), older: newest > GROUP ? newest - GROUP : null };
     },
-    /** All events of one organiser, newest first. */
-    myEvents: (account) => searchEvents(async (id) => ((await reader.eventInfo(id)).organiser.toLowerCase() === account ? readEvent(id) : null)),
+    /** All events of one organiser, newest first, as { found, missed }. */
+    myEvents: async (account) => readAll(await newestId(), async (id) => ((await reader.eventInfo(id)).organiser.toLowerCase() === account ? readEvent(id) : null)),
     /** An event's venue and description, or null. Separate from the event, because IPFS can take seconds to answer. */
     async metadata({ id, metadataURI }) {
       index ??= indexedMetadata();
@@ -186,7 +209,8 @@ export function createLiveClient() {
       const event = amount > 0n ? await reader.eventInfo(eventId) : null;
       return event?.cancelled ? { eventId: String(eventId), eventName: nameOf(event, eventId), amount } : null;
     },
-    keptShares: (account) => searchEvents((id) => client.keptShare(id, account)),
+    /** The same for all events, as { found, missed }. */
+    keptShares: async (account) => readAll(await newestId(), (id) => client.keptShare(id, account)),
     async claimKeptShare(eventId, onStage) {
       const receipt = await send(onStage, 'claimKeptShare', eventId);
       return parsed(receipt, 'KeptShareReturned').args.amount;
@@ -225,8 +249,8 @@ export function createLiveClient() {
       return size;
     },
     async doorServer(eventId) {
-      const { relayAddress } = await request('GET', '/api/health');
-      return { address: relayAddress, authorised: await reader.canCheckIn(eventId, relayAddress) };
+      const address = await relayAddress();
+      return { address, authorised: await reader.canCheckIn(eventId, address) };
     },
     setScanner: (eventId, address, allowed, onStage) => send(onStage, 'setScanner', eventId, address, allowed),
     /** Ticket money the contract holds for an event. */

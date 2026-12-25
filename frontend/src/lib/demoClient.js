@@ -78,7 +78,7 @@ export function createDemoClient() {
       await pause(250);
       return { events: structuredClone(events), older: null };
     },
-    myEvents: async (account) => structuredClone(events.filter((event) => event.organiser === account)),
+    myEvents: async (account) => ({ found: structuredClone(events.filter((event) => event.organiser === account)), missed: 0 }),
     metadata: async ({ id }) => find(id).metadata,
     async getEvent(id) {
       if (!find(id)) throw new AppError('There is no event with this number.');
@@ -117,7 +117,7 @@ export function createDemoClient() {
       const amount = kept.get(eventId);
       return event.cancelled && amount ? { eventId, eventName: event.name, amount } : null;
     },
-    keptShares: async () => (await Promise.all(events.map(({ id }) => client.keptShare(id)))).filter(Boolean),
+    keptShares: async () => ({ found: (await Promise.all(events.map(({ id }) => client.keptShare(id)))).filter(Boolean), missed: 0 }),
     async claimKeptShare(eventId, onStage) {
       await stage(onStage);
       const amount = kept.get(eventId);

@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { SETTLEMENT_DELAY } from '../../../shared/pricing.js';
 import { ActionButton, ConfirmButton } from '../components/ActionButton.jsx';
-import { EmptyState, LoadError, Notice } from '../components/Status.jsx';
+import EventNumberForm from '../components/EventNumberForm.jsx';
+import { EmptyState, Incomplete, LoadError, Notice } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { AppError } from '../lib/errors.js';
 import { formatDateTime, formatPayout, nowSeconds, parseEth, shortAddress } from '../lib/format.js';
@@ -206,11 +207,11 @@ function Money({ event, onChange }) {
   );
 }
 
-function ManagedEvent({ event, onChange }) {
+function ManagedEvent({ event, open, onChange }) {
   const seats = ['general', 'vip'].flatMap((key) => (event.tiers[key] ? [event.tiers[key]] : []));
   const sum = (field) => seats.reduce((total, tier) => total + tier[field], 0n).toString();
   return (
-    <details className="panel managed">
+    <details className="panel managed" open={open}>
       <summary>
         <h3>{event.name}</h3>
         <span>{event.cancelled ? 'Cancelled' : formatDateTime(event.startTime)}, {sum('sold')} of {sum('supply')} seats sold</span>
@@ -224,38 +225,72 @@ function ManagedEvent({ event, onChange }) {
   );
 }
 
-export default function Organise() {
+/** The form, or what to do without the organiser role. It loads by itself, so that it does not wait for the list. */
+function CreateOrAsk({ onCreated }) {
+  const { client, account } = useWallet();
+  const load = useCallback(() => client.isOrganiser(account), [client, account]);
+  const { data: allowed, error, loading, reload } = useLoad(load);
+  if (error) return <Incomplete busy={loading} onRetry={reload}>It could not be checked whether this wallet can create events. {error}</Incomplete>;
+  if (allowed === null) return null;
+  if (allowed) return <CreateEvent onCreated={onCreated} />;
+  return (
+    <EmptyState title="This wallet cannot create events">
+      The contract administrator grants the organiser role. Send them this address: <code className="address">{account}</code>
+    </EmptyState>
+  );
+}
+
+function AllEvents() {
   const { client, account } = useWallet();
   const [created, setCreated] = useState(null);
-  const load = useMemo(
-    () => account && (async () => {
-      const [allowed, events] = await Promise.all([client.isOrganiser(account), client.myEvents(account)]);
-      return { allowed, events };
-    }),
-    [client, account],
-  );
+  const load = useCallback(() => client.myEvents(account), [client, account]);
   const { data, error, loading, reload } = useLoad(load);
 
+  return (
+    <>
+      {created && <Notice kind="success">Event created. <a href={`#/event/${created}`}>See its page</a>, then authorise the door server below.</Notice>}
+      {loading && !data && <p role="status">Looking for your events…</p>}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {data?.missed > 0 && <Incomplete busy={loading} onRetry={reload}>Some events could not be read, and yours may be among them.</Incomplete>}
+      {data?.found.length > 0 && (
+        <>
+          <h2>Your events</h2>
+          {data.found.map((event) => <ManagedEvent key={event.id} event={event} onChange={reload} />)}
+        </>
+      )}
+      <EventNumberForm page="organise" label="Open one of your events by its number" hint="The number is at the end of the address of the event's page." button="Open event" />
+      <CreateOrAsk onCreated={(id) => { setCreated(id); reload(); }} />
+    </>
+  );
+}
+
+/** One event of the caller, by its number. It needs only that event, so it works when the list is slow or incomplete. */
+function OneEvent({ id }) {
+  const { client, account } = useWallet();
+  const load = useCallback(async () => {
+    const event = await client.getEvent(id);
+    if (event.organiser !== account) throw new AppError(`Event ${id} belongs to another wallet.`);
+    return event;
+  }, [client, account, id]);
+  const { data: event, error, reload } = useLoad(load);
+
+  return (
+    <>
+      {!event && !error && <p role="status">Loading event {id}…</p>}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {event && <ManagedEvent event={event} open onChange={reload} />}
+      <p><a href="#/organise">See all your events</a></p>
+    </>
+  );
+}
+
+export default function Organise({ param }) {
+  const { account } = useWallet();
   return (
     <section className="page narrow">
       <h1>Organise</h1>
       {!account && <ConnectPrompt>Events belong to the wallet that creates them.</ConnectPrompt>}
-      {account && loading && !data && <p role="status">Loading your events…</p>}
-      {error && <LoadError error={error} onRetry={reload} />}
-      {created && <Notice kind="success">Event created. <a href={`#/event/${created}`}>See its page</a>, then authorise the door server below.</Notice>}
-      {data?.events.length > 0 && (
-        <>
-          <h2>Your events</h2>
-          {data.events.map((event) => <ManagedEvent key={event.id} event={event} onChange={reload} />)}
-        </>
-      )}
-      {data && (data.allowed
-        ? <CreateEvent onCreated={(id) => { setCreated(id); reload(); }} />
-        : (
-          <EmptyState title="This wallet cannot create events">
-            The contract administrator grants the organiser role. Send them this address: <code className="address">{account}</code>
-          </EmptyState>
-        ))}
+      {account && (param ? <OneEvent id={param} /> : <AllEvents />)}
     </section>
   );
 }

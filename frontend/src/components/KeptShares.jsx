@@ -3,7 +3,7 @@ import { formatPayout } from '../lib/format.js';
 import { useAction, useLoad } from '../lib/hooks.js';
 import { useWallet } from '../lib/wallet.js';
 import { ActionButton } from './ActionButton.jsx';
-import { Notice } from './Status.jsx';
+import { Incomplete, Notice } from './Status.jsx';
 
 function KeptShare({ share, onClaimed }) {
   const { client, rightNetwork } = useWallet();
@@ -21,10 +21,11 @@ function KeptShare({ share, onClaimed }) {
 export default function KeptShares({ eventId, onClaimed }) {
   const { client, account } = useWallet();
   const load = useCallback(async () => {
-    if (!account) return [];
-    return eventId ? [await client.keptShare(eventId, account)].filter(Boolean) : client.keptShares(account);
+    if (!account) return { found: [], missed: 0 };
+    if (!eventId) return client.keptShares(account);
+    return { found: [await client.keptShare(eventId, account)].filter(Boolean), missed: 0 };
   }, [client, account, eventId]);
-  const { data, error, reload } = useLoad(load);
+  const { data, error, loading, reload } = useLoad(load);
 
   const claimed = (amount) => {
     onClaimed(amount);
@@ -33,8 +34,9 @@ export default function KeptShares({ eventId, onClaimed }) {
 
   return (
     <>
-      {error && <Notice kind="warning">Money from cancelled events could not be checked. {error} <button className="link" onClick={reload}>Try again</button></Notice>}
-      {data?.map((share) => <KeptShare key={share.eventId} share={share} onClaimed={claimed} />)}
+      {error && <Incomplete busy={loading} onRetry={reload}>Money from cancelled events could not be checked. {error}</Incomplete>}
+      {data?.missed > 0 && <Incomplete busy={loading} onRetry={reload}>Some events could not be checked for money that is yours after a cancellation.</Incomplete>}
+      {data?.found.map((share) => <KeptShare key={share.eventId} share={share} onClaimed={claimed} />)}
     </>
   );
 }

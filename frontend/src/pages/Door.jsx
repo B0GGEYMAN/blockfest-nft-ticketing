@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useWallet } from '../lib/wallet.js';
 import { ActionButton } from '../components/ActionButton.jsx';
+import EventNumberForm from '../components/EventNumberForm.jsx';
 import Scanner from '../components/Scanner.jsx';
 import { LoadError } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
@@ -31,22 +32,11 @@ function Result({ result, error }) {
 
 /** Shown without an event in the address. It lists none to pick from, because anybody can copy an event's name. */
 function ChooseDoor() {
-  const open = (event) => {
-    event.preventDefault();
-    window.location.hash = `#/door/${new FormData(event.currentTarget).get('number')}`;
-  };
   return (
     <section className="page narrow">
       <h1>Door</h1>
       <p>Open the door link that your organiser gave you. Organisers find it on the <a href="#/organise">Organise page</a>.</p>
-      <form className="panel" onSubmit={open}>
-        <label className="field">
-          <span>Or enter the event number</span>
-          <input name="number" inputMode="numeric" pattern="[1-9][0-9]*" title="A whole number, such as 12" autoComplete="off" required />
-          <small>Ask the organiser for it.</small>
-        </label>
-        <button className="button quiet">Open the door</button>
-      </form>
+      <EventNumberForm page="door" label="Or enter the event number" hint="Ask the organiser for it." button="Open the door" />
     </section>
   );
 }

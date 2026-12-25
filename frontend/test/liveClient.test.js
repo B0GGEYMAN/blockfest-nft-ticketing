@@ -5,7 +5,7 @@ import test from 'node:test';
 // Checks that the live client uses the guards tested in tickets.test.js and receipt.test.js.
 register('./stubs/hooks.js', import.meta.url);
 globalThis.ethereum = {};
-const { contract } = await import('ethers');
+const { contract, nodes } = await import('ethers');
 const { createLiveClient } = await import('../src/lib/liveClient.js');
 const { currentPrice } = await import('../src/lib/tickets.js');
 
@@ -58,7 +58,7 @@ test('kept shares are found in cancelled events only', async () => {
     eventInfo: async (id) => ({ name: `Event ${id}`, cancelled: Number(id) !== 1 }),
     claimKeptShare: async (...args) => (sent.push(args), { wait: async () => ({ status: 1, logs: [{ name: 'KeptShareReturned', args: { amount: 20n } }] }) }),
   });
-  assert.deepEqual(await client.keptShares('0xme'), [{ eventId: '2', eventName: 'Event 2', amount: 20n }]);
+  assert.deepEqual(await client.keptShares('0xme'), { found: [{ eventId: '2', eventName: 'Event 2', amount: 20n }], missed: 0 });
   assert.equal(await client.claimKeptShare('2'), 20n);
   assert.deepEqual(sent, [['2']]);
 });
@@ -87,8 +87,52 @@ test('50 new events cannot hide the older ones', async () => {
   assert.deepEqual([ids(third)[0], ids(third).at(-1), third.older], [20, 1, null]);
 
   read.length = 0;
-  assert.deepEqual((await client.myEvents('0xhonest')).map((event) => event.id), ['10']);
+  assert.deepEqual((await client.myEvents('0xhonest')).found.map((event) => event.id), ['10']);
   assert.deepEqual(new Set(read), new Set([10]), 'only the own events are loaded in full');
+});
+
+const noAnswer = () => { throw Object.assign(new Error('from ethers'), { code: 'TIMEOUT' }); };
+
+test('events that cannot be read do not hide the own ones', async () => {
+  crowdedChain(120, (id) => (id === 60 || id === 5 ? noAnswer() : {}));
+  const { found, missed } = await client.myEvents('0xhonest');
+  assert.deepEqual(found.map((event) => event.id), ['10']);
+  assert.equal(missed, 2);
+});
+
+test('a read that fails once is tried again', async () => {
+  const failed = new Set();
+  crowdedChain(60, (id) => (failed.has(id) ? {} : (failed.add(id), noAnswer())));
+  assert.equal((await client.myEvents('0xhonest')).missed, 0);
+  failed.clear();
+  assert.equal((await client.listEvents()).events.length, 50);
+});
+
+test('an outage is an error, not an empty list', async () => {
+  crowdedChain(120, noAnswer);
+  await assert.rejects(client.myEvents('0xhonest'), { code: 'TIMEOUT' });
+  fakeContract({ nextEventId: async () => noAnswer() });
+  await assert.rejects(client.myEvents('0xhonest'), { code: 'TIMEOUT' });
+});
+
+test('a node that never answers counts as failed after 10 seconds, not after 5 minutes', () => {
+  assert.equal(nodes[0].timeout, 10_000);
+});
+
+test('older events are offered from the 51st on', async () => {
+  crowdedChain(50);
+  assert.equal((await client.listEvents()).older, null);
+  crowdedChain(51);
+  assert.equal((await client.listEvents()).older, 1);
+});
+
+test('the address of the door server is asked for once', async (t) => {
+  let asked = 0;
+  t.mock.method(globalThis, 'fetch', async () => (asked++, Response.json({ relayAddress: '0xrelay' })));
+  fakeContract({ canCheckIn: async (id) => id === '1' });
+  const fresh = createLiveClient();
+  assert.deepEqual(await Promise.all([fresh.doorServer('1'), fresh.doorServer('2')]), [{ address: '0xrelay', authorised: true }, { address: '0xrelay', authorised: false }]);
+  assert.equal(asked, 1);
 });
 
 test('an event whose name is not valid text does not take the others down', async () => {

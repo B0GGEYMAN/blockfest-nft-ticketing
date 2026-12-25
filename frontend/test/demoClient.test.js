@@ -27,7 +27,7 @@ test('the demo gives the rest of the price back when an event is cancelled after
   const { tokenId, price } = await client.buy({ event, tier: { key: 'general', id: 0 } });
   const early = await client.refund((await client.myTickets()).find((t) => t.tokenId === tokenId));
   assert.ok(early < price);
-  const claim = async () => (await client.keptShares()).find((share) => share.eventId === '2');
+  const claim = async () => (await client.keptShares()).found.find((share) => share.eventId === '2');
   assert.equal(await claim(), undefined);
 
   await client.cancelEvent('2');
