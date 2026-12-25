@@ -37,7 +37,8 @@ async function main() {
   const app = createApp({ services, sessions, corsOrigins: config.corsOrigins, trustProxy: config.trustProxy, log });
 
   const server = app.listen(config.port, config.host, () => {
-    log.info('listening', { host: config.host, port: config.port, chainId: config.chainId, contract: config.contractAddress, relay: chain.relayAddress, store: config.store });
+    const { address, port } = server.address();
+    log.info('listening', { host: address, port, chainId: config.chainId, contract: config.contractAddress, relay: chain.relayAddress, store: config.store });
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close(() => process.exit(0)));
 }

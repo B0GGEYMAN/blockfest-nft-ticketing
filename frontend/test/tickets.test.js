@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AppError, explain } from '../src/lib/errors.js';
-import { maxPrice, refundsClosed } from '../src/lib/tickets.js';
+import { collectable, maxPrice, refundsClosed } from '../src/lib/tickets.js';
 
 const SHOWN = 20_000_000_000_000_000n; // 0.02 ETH
 
@@ -21,6 +21,14 @@ test('a purchase stops if the price has left the page behind', () => {
 
 test('a return that the contract refused says what the refund dropped to', () => {
   assert.match(explain({ revert: { name: 'RefundBelowMin', args: [6n * 10n ** 15n, 9n * 10n ** 15n] } }), /dropped to 0\.006 ETH.*not returned/);
+});
+
+test('an organiser can collect 3 days after the end, and never from a cancelled event', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const THREE_DAYS = 3 * 86_400;
+  assert.equal(collectable({ cancelled: false, endTime: now - THREE_DAYS - 60 }, 7n), 7n);
+  assert.equal(collectable({ cancelled: false, endTime: now - THREE_DAYS + 60 }, 7n), 0n);
+  assert.equal(collectable({ cancelled: true, endTime: now - THREE_DAYS - 60 }, 7n), 0n);
 });
 
 test('buyers are told when a ticket can no longer be returned', () => {

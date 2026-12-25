@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { SETTLEMENT_DELAY } from '../../../shared/pricing.js';
 import { ActionButton, ConfirmButton } from '../components/ActionButton.jsx';
 import EventNumberForm from '../components/EventNumberForm.jsx';
 import { EmptyState, Incomplete, LoadError, Notice } from '../components/Status.jsx';
@@ -7,6 +6,7 @@ import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { AppError } from '../lib/errors.js';
 import { formatDateTime, formatPayout, nowSeconds, parseEth, shortAddress } from '../lib/format.js';
 import { useAction, useLoad } from '../lib/hooks.js';
+import { collectable, settlesAt } from '../lib/tickets.js';
 import { useWallet } from '../lib/wallet.js';
 
 const DAY = 86_400;
@@ -175,8 +175,8 @@ function Money({ event, onChange }) {
   const { data: escrow, error: loadError, reload } = useLoad(load);
   const { stage, error, run } = useAction();
   const [message, setMessage] = useState(null);
-  const settles = event.endTime + Number(SETTLEMENT_DELAY);
-  const settled = nowSeconds() >= settles;
+  const settled = nowSeconds() >= settlesAt(event);
+  const amount = escrow === null ? 0n : collectable(event, escrow);
 
   const act = (method, done) =>
     run(async (onStage) => {
@@ -192,10 +192,10 @@ function Money({ event, onChange }) {
       {escrow !== null && (
         <p>
           <strong>{formatPayout(escrow)}</strong> is held for this event.{' '}
-          {event.cancelled ? 'It goes back to ticket holders, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settles)}.`}
+          {event.cancelled ? 'It goes back to ticket holders, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settlesAt(event))}.`}
         </p>
       )}
-      {escrow > 0n && settled && !event.cancelled && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(escrow)}</ActionButton>}
+      {amount > 0n && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(amount)}</ActionButton>}
       {!event.cancelled && !settled && (
         <ConfirmButton stage={stage} question={`Cancel ${event.name}? Ticket holders get the original price back and you are paid nothing. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
           Cancel event

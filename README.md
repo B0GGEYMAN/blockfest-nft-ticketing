@@ -108,7 +108,7 @@ The frontend tests cover helper functions, the demo, and the contract client aga
 - Door codes need a wallet that signs with a private key. Contract wallets (EIP-1271) can buy and refund but cannot make door codes.
 - Refunds go to the current holder at the original price. Resale prices are not tracked.
 - An event cannot be rescheduled, only cancelled and created again.
-- The event list loads 50 events at a time, newest first. The Organise and My tickets pages look through every event, so they get slower with thousands of them.
+- The event list loads 50 events at a time, newest first. The Organise and My tickets pages look through every event, and My tickets through every ticket of the wallet, 50 at a time. With thousands of them that takes a minute or more; an organiser can open an event by its number meanwhile.
 
 The threat model and known trade-offs are in [docs/security.md](docs/security.md).
 
