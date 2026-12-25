@@ -29,11 +29,11 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
   1. Read `ticketInfo(tokenId)` and compare its `eventId` with your event number. Refuse the ticket if they differ.
   2. Compare `holder` with the wallet that the person in front of you opens on their own phone. Nobody checks a signature here, so a picture of an address proves nothing.
 - **Two scanners at once:** the nonce is consumed atomically, each ticket has a lock, and the contract refuses a second check-in.
-- **Guessing or flooding:** nonces are 32 random bytes, and requests are limited to 240 a minute per IP address. Signed-in scanning is counted per wallet instead, so guests on the venue's Wi-Fi cannot use up the requests of the door staff. Signing in still counts per IP address (20 a minute). Staff should sign in with a first scan before the doors open, and again on mobile data if somebody blocks the Wi-Fi: a session lasts 2 hours.
+- **Guessing or flooding:** nonces are 32 random bytes, and requests are limited to 240 a minute per IP address. Signed-in scanning is counted per wallet instead, so guests on the venue's Wi-Fi cannot use up the requests of the door staff. Signing in still counts per IP address (20 a minute). A guest on the Wi-Fi can use those up, so staff should sign in with a first scan before the guests arrive. The session lasts 12 hours and survives a reload of the page, but not a new tab, a change of wallet or an event that is longer. If signing in is blocked, mobile data has another IP address.
 
 ## Backend
 
-- Sign-in follows EIP-4361 with single-use nonces. Sessions are HMAC-signed and last 2 hours. They cannot be revoked individually; changing `SESSION_SECRET` ends all of them.
+- Sign-in follows EIP-4361 with single-use nonces. Sessions are HMAC-signed and last 12 hours, the time from the doors opening to the start. The browser keeps the token in `sessionStorage`, so a script injected into the page could read it. It proves only which wallet signed in: what that wallet may do is read from the contract for each request, so removing a scanner works at once. Sessions cannot be revoked individually; changing `SESSION_SECRET` ends all of them.
 - Every organiser or scanner request is authorised against the contract at that moment, not against stored roles.
 - The relay key can only check tickets in, and only for events whose organiser authorised it. If it leaks, an attacker could mark tickets as used while check-in is open, so that their guests are refused at the door. It could not take money. Remove it with `setScanner(eventId, relay, false)` and use a new account.
 - Metadata is fetched only from the configured IPFS gateway and never from URLs found on chain, which would allow server-side request forgery.
@@ -53,7 +53,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 - **An organiser can fill the event list** with new events. Older ones stay reachable with "Show older events", organisers always find their own on the Organise page, and the admin can revoke `ORGANISER_ROLE`, which stops new events.
 - **Wallet limits** can be bypassed with several wallets.
 - **Anybody else can buy to raise the price** within the wallet limit. Returning the ticket costs them at least 10% of what they paid.
-- **Rate limits and the memory store** live in one process. To run several instances, use Firestore and put a shared rate limiter in front. Guests behind one venue network share the limit for door codes, so tune it in `src/app.js`. Somebody who signs in with many wallets gets a scanning limit for each of them.
+- **Rate limits and the memory store** live in one process. To run several instances, use Firestore and put a shared rate limiter in front. Guests behind one venue network share the limit for door codes, so tune it in `src/app.js`. A wallet that is refused as a scanner 10 times in a minute is stopped before the contract is read again. Somebody who signs in with many wallets gets these limits for each of them: about 10 new wallets a minute from one IP address, each good for 12 hours. That can still load the RPC node, so choose an RPC plan with room to spare.
 - **Submissions from the relay** are ordered within one process. Two instances must not share a relay key.
 - **Contract wallets** cannot create door codes, because signatures are verified as plain ECDSA.
 - **Metadata** depends on somebody keeping it pinned.

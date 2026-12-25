@@ -39,7 +39,10 @@ test('session tokens expire and cannot be forged', () => {
   const forged = `${Buffer.from(JSON.stringify({ address: BOB, expiresAt: 9e12 })).toString('base64url')}.${mac}`;
   assert.equal(h.sessions.read(forged), null);
   for (const junk of [undefined, '', '.', 'a.b', `${token}.x`]) assert.equal(h.sessions.read(junk), null);
-  h.clock.now += 7_200;
+  // Doors open 12 hours before the start, and guests on the same network can block a second sign-in.
+  h.clock.now += 12 * 3_600 - 1;
+  assert.equal(h.sessions.read(token).address, ALICE);
+  h.clock.now += 1;
   assert.equal(h.sessions.read(token), null);
 });
 

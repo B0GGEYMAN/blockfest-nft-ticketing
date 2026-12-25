@@ -102,7 +102,7 @@ Endpoints marked "yes" need `Authorization: Bearer <token>` from `/api/auth/veri
 | --- | --- | --- |
 | `GET /api/health` | | Status and the relay address |
 | `POST /api/auth/nonce` | | Sign-in message for a wallet (EIP-4361) |
-| `POST /api/auth/verify` | | Exchange the signature for a 2-hour token |
+| `POST /api/auth/verify` | | Exchange the signature for a 12-hour token |
 | `GET /api/events`, `GET /api/events/:id` | | Event index |
 | `POST /api/events/:id/sync` | yes, organiser of the event | Copy an event from the chain into the index |
 | `PUT /api/events/:id/vip-list` | yes, organiser of the event | Store the list and return its root. The list already on chain keeps working until the new root is published |
