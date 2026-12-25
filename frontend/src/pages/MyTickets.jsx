@@ -33,7 +33,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
       try {
         await onRefunded(ticket, await client.refund(ticket, onStage));
       } catch (error) {
-        await reload(); // the refund shown on the page may be out of date
+        reload(); // the refund shown on the page may be out of date; the error does not wait for it
         throw error;
       }
     });
