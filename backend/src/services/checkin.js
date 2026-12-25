@@ -39,7 +39,8 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
       const nonce = `0x${randomHex(32)}`;
       const expiresAt = now() + doorCodeTtl;
       await store.createOnce('challenge', nonce, { eventId, tokenId, holder }, expiresAt);
-      return { eventId, tokenId, holder, nonce, expiresAt };
+      // expiresAt is signed. expiresIn is for display, because the guest's clock may differ from the server's.
+      return { eventId, tokenId, holder, nonce, expiresAt, expiresIn: doorCodeTtl };
     },
 
     async verify(body, session) {

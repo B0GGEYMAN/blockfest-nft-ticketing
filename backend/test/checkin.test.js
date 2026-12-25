@@ -29,6 +29,13 @@ test('a fresh code admits the holder once', async () => {
   assertError(await challenge(h), 409, 'already_used');
 });
 
+test('a challenge says how long it lasts, for phones whose clock is wrong', async () => {
+  const h = createHarness();
+  const { body } = await challenge(h);
+  assert.equal(body.expiresIn, 60);
+  assert.equal(body.expiresAt, h.clock.now + 60);
+});
+
 test('two scanners racing on one code produce one check-in', async () => {
   const h = createHarness();
   const code = await doorCode(h);

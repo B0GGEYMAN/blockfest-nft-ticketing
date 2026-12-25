@@ -4,6 +4,7 @@ import { CHECK_IN_TYPES, checkInDomain, encodeDoorCode } from '../../../shared/c
 import { request, signOut, signedRequest } from './api.js';
 import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
+import { nowSeconds } from './format.js';
 import { minedReceipt } from './receipt.js';
 import { checkRefund, maxPrice } from './tickets.js';
 
@@ -152,9 +153,11 @@ export function createLiveClient() {
     // ------------------------------------------------------------ door
     /** Ask the server for a one-time challenge and have the holder's wallet sign it. */
     async doorCode(tokenId, account) {
-      const message = await request('POST', '/api/checkin/challenge', { body: { tokenId, holder: account } });
+      const { expiresIn, ...message } = await request('POST', '/api/checkin/challenge', { body: { tokenId, holder: account } });
+      // Counted on this device's clock, which may be minutes away from the server's.
+      const expiresAt = nowSeconds() + expiresIn;
       const signature = await (await signer()).signTypedData(checkInDomain(config.chainId, config.contractAddress), CHECK_IN_TYPES, message);
-      return { text: encodeDoorCode({ ...message, signature }), expiresAt: message.expiresAt };
+      return { text: encodeDoorCode({ ...message, signature }), expiresAt };
     },
     checkIn: async (code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { code }),
 
