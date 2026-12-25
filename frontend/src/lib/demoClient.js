@@ -98,7 +98,7 @@ export function createDemoClient() {
     },
     async myTickets() {
       await pause(250);
-      return tickets.map((ticket) => ({ ...ticket, event: structuredClone(find(ticket.eventId)), refund: refundable(ticket) }));
+      return { found: tickets.map((ticket) => ({ ...ticket, event: structuredClone(find(ticket.eventId)), refund: refundable(ticket) })), missed: 0 };
     },
     credits: async () => credit,
     async refund({ tokenId, refund }, onStage) {

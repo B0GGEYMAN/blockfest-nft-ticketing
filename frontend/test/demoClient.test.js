@@ -8,7 +8,7 @@ const ME = '0xde30000000000000000000000000000000000001';
 
 test('the demo pays nothing to an organiser who checks everybody in and cancels', async () => {
   const client = createDemoClient();
-  const ticket = (await client.myTickets()).find((t) => t.event.id === '3'); // doors are open, and we are its organiser
+  const ticket = (await client.myTickets()).found.find((t) => t.event.id === '3'); // doors are open, and we are its organiser
   const { text } = await client.doorCode(ticket.tokenId, ME);
   await assert.rejects(client.checkIn('2', text), /This door is for event 2/);
   await client.checkIn('3', text);
@@ -16,7 +16,7 @@ test('the demo pays nothing to an organiser who checks everybody in and cancels'
   await assert.rejects(client.releaseProceeds('3'), /cancelled/);
   assert.equal(await client.credits(), 0n);
 
-  const used = (await client.myTickets()).find((t) => t.tokenId === ticket.tokenId);
+  const used = (await client.myTickets()).found.find((t) => t.tokenId === ticket.tokenId);
   assert.equal(used.used, true);
   assert.equal(await client.refund(used), ticket.paid);
 });
@@ -25,7 +25,7 @@ test('the demo gives the rest of the price back when an event is cancelled after
   const client = createDemoClient();
   const event = await client.getEvent('2');
   const { tokenId, price } = await client.buy({ event, tier: { key: 'general', id: 0 } });
-  const early = await client.refund((await client.myTickets()).find((t) => t.tokenId === tokenId));
+  const early = await client.refund((await client.myTickets()).found.find((t) => t.tokenId === tokenId));
   assert.ok(early < price);
   const claim = async () => (await client.keptShares()).found.find((share) => share.eventId === '2');
   assert.equal(await claim(), undefined);

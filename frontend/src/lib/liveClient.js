@@ -184,18 +184,20 @@ export function createLiveClient() {
       const { args } = parsed(receipt, 'TicketPurchased');
       return { tokenId: args.tokenId.toString(), price: args.price };
     },
+    /** A wallet's tickets, in the order they arrived, as { found, missed }. */
     async myTickets(account) {
       const count = Number(await reader.balanceOf(account));
-      const ids = await Promise.all(Array.from({ length: count }, (_, i) => reader.tokenOfOwnerByIndex(account, i)));
       const events = new Map();
-      return Promise.all(
-        ids.map(async (id) => {
-          const [ticket, refund] = await Promise.all([reader.ticketInfo(id), reader.refundQuote(id)]);
-          const eventId = ticket.eventId.toString();
-          if (!events.has(eventId)) events.set(eventId, readEvent(eventId));
-          return { tokenId: id.toString(), event: await events.get(eventId), tierId: Number(ticket.tier), used: ticket.used, paid: ticket.paid, refund };
-        }),
-      );
+      const eventOf = (id) => {
+        if (!events.has(id)) events.set(id, readEvent(id).catch((error) => { events.delete(id); throw error; }));
+        return events.get(id);
+      };
+      return readAll(count, async (left) => {
+        const id = await reader.tokenOfOwnerByIndex(account, count - left);
+        const [ticket, refund] = await Promise.all([reader.ticketInfo(id), reader.refundQuote(id)]);
+        const event = await eventOf(ticket.eventId.toString());
+        return { tokenId: id.toString(), event, tierId: Number(ticket.tier), used: ticket.used, paid: ticket.paid, refund };
+      });
     },
     credits: (account) => reader.credits(account),
     /** Return a ticket from `myTickets` for at least the refund shown. Resolves to the amount credited. */

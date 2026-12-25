@@ -115,6 +115,50 @@ test('an outage is an error, not an empty list', async () => {
   await assert.rejects(client.myEvents('0xhonest'), { code: 'TIMEOUT' });
 });
 
+/** A wallet with `count` tickets for event 1. `ticketInfo` replaces the answer for a ticket; `peak()` is the most reads at once. */
+function floodedWallet(count, ticketInfo = async () => ({ eventId: 1n, tier: 0n, used: false, paid: 5n })) {
+  let open = 0;
+  let peak = 0;
+  crowdedChain(1);
+  for (const [name, answer] of Object.entries({
+    balanceOf: async () => BigInt(count),
+    tokenOfOwnerByIndex: async (_account, index) => BigInt(1_000 + index),
+    ticketInfo,
+    refundQuote: async () => 4n,
+  })) {
+    contract[name] = async (...args) => {
+      peak = Math.max(peak, ++open);
+      await new Promise(setImmediate);
+      open -= 1;
+      return answer(...args);
+    };
+  }
+  return { peak: () => peak };
+}
+
+test('a wallet flooded with tickets is read in groups, oldest ticket first', async () => {
+  const { peak } = floodedWallet(230);
+  const { found, missed } = await client.myTickets('0xme');
+  assert.deepEqual([found.length, found[0].tokenId, found.at(-1).tokenId, missed], [230, '1000', '1229', 0]);
+  assert.ok(peak() <= 100, `${peak()} reads at once`);
+});
+
+test('a ticket that cannot be read does not hide the others', async () => {
+  floodedWallet(60, async (id) => (id === 1_007n ? noAnswer() : { eventId: 1n, tier: 0n, used: false, paid: 5n }));
+  const { found, missed } = await client.myTickets('0xme');
+  assert.deepEqual([found.length, missed], [59, 1]);
+  floodedWallet(3, async () => noAnswer());
+  await assert.rejects(client.myTickets('0xme'), { code: 'TIMEOUT' });
+});
+
+test('an event that fails to load once does not cost its other tickets', async () => {
+  floodedWallet(60);
+  const { eventInfo } = contract;
+  let failures = 2; // the first read and its retry
+  contract.eventInfo = async (id) => (failures-- > 0 ? noAnswer() : eventInfo(id));
+  assert.ok((await client.myTickets('0xme')).found.length >= 10, 'the second group reads the event again');
+});
+
 test('a node that never answers counts as failed after 10 seconds, not after 5 minutes', () => {
   assert.equal(nodes[0].timeout, 10_000);
 });

@@ -1,11 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { CHECK_IN_LEAD } from '../../../shared/pricing.js';
 import { useWallet } from '../lib/wallet.js';
 import { ActionButton, ConfirmButton } from '../components/ActionButton.jsx';
 import BlockArt from '../components/BlockArt.jsx';
 import DoorCode from '../components/DoorCode.jsx';
 import KeptShares from '../components/KeptShares.jsx';
-import { EmptyState, LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
+import { EmptyState, Incomplete, LoadError, Notice, TicketSkeleton } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { formatDateTime, formatEth, formatPayout } from '../lib/format.js';
 import { useAction, useLoad, useMetadata, useNow } from '../lib/hooks.js';
@@ -94,14 +94,12 @@ function Balance({ amount, onWithdrawn }) {
 export default function MyTickets() {
   const { client, account } = useWallet();
   const [message, setMessage] = useState(null);
-  const load = useMemo(
-    () => account && (async () => {
-      const [tickets, credit] = await Promise.all([client.myTickets(account), client.credits(account)]);
-      return { tickets, credit };
-    }),
-    [client, account],
-  );
-  const { data, error, loading, reload } = useLoad(load);
+  // Two loads, so that neither the tickets nor the balance can hide the other.
+  const tickets = useLoad(useCallback(async () => account && client.myTickets(account), [client, account]));
+  const credit = useLoad(useCallback(async () => account && client.credits(account), [client, account]));
+  const { reload: reloadTickets } = tickets;
+  const { reload: reloadCredit } = credit;
+  const reload = useCallback(() => Promise.all([reloadTickets(), reloadCredit()]), [reloadTickets, reloadCredit]);
 
   const refunded = useCallback((ticket, amount) => {
     setMessage(`Ticket ${ticket.tokenId} returned. ${formatPayout(amount)} is ready to withdraw.`);
@@ -121,17 +119,19 @@ export default function MyTickets() {
       <h1>My tickets</h1>
       {!account && <ConnectPrompt>Your tickets are held by your wallet, so connect it to see them.</ConnectPrompt>}
       {message && <Notice kind="success">{message}</Notice>}
-      {data?.credit > 0n && <Balance amount={data.credit} onWithdrawn={withdrawn} />}
+      {credit.data > 0n && <Balance amount={credit.data} onWithdrawn={withdrawn} />}
+      {credit.error && <Incomplete busy={credit.loading} onRetry={reloadCredit}>Your balance could not be read. {credit.error}</Incomplete>}
       <KeptShares onClaimed={claimed} />
-      {account && loading && !data && <TicketSkeleton count={2} label="Loading your tickets" />}
-      {error && <LoadError error={error} onRetry={reload} />}
-      {data?.tickets.length === 0 && (
+      {account && tickets.loading && !tickets.data && <TicketSkeleton count={2} label="Loading your tickets" />}
+      {tickets.error && <LoadError error={tickets.error} onRetry={reload} />}
+      {tickets.data?.missed > 0 && <Incomplete busy={tickets.loading} onRetry={reload}>{tickets.data.missed} of your tickets could not be read.</Incomplete>}
+      {tickets.data?.found.length === 0 && tickets.data.missed === 0 && (
         <EmptyState title="No tickets in this wallet" action={<a className="button" href="#/events">See all events</a>}>
           Tickets you buy or receive show up here.
         </EmptyState>
       )}
-      {data?.tickets.length > 0 && (
-        <ul className="tickets">{data.tickets.map((ticket) => <OwnedTicket key={ticket.tokenId} ticket={ticket} onRefunded={refunded} reload={reload} />)}</ul>
+      {tickets.data?.found.length > 0 && (
+        <ul className="tickets">{tickets.data.found.map((ticket) => <OwnedTicket key={ticket.tokenId} ticket={ticket} onRefunded={refunded} reload={reload} />)}</ul>
       )}
     </section>
   );
