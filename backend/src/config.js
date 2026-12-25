@@ -11,6 +11,7 @@ export function loadConfig(env) {
   };
 
   const config = {
+    host: env.HOST || '127.0.0.1',
     port: integer('PORT', 8787, 1, 65_535),
     trustProxy: integer('TRUST_PROXY', 0, 0, 10),
     corsOrigins: (env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((origin) => origin.trim()).filter(Boolean),

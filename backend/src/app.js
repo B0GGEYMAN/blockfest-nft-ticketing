@@ -2,15 +2,17 @@ import cors from 'cors';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
-import { createRoutes, requireSession, toErrorResponse } from './routes.js';
+import { createRoutes, readSession, requireSession, toErrorResponse } from './routes.js';
 
-const limiter = (limit) =>
+/** At most `limit` requests a minute per IP address, or per whatever `options.keyGenerator` returns. */
+const limiter = (limit, options) =>
   rateLimit({
     windowMs: 60_000,
     limit,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: { code: 'rate_limited', message: 'Too many requests. Wait a minute and try again.' } },
+    ...options,
   });
 
 export function createApp({ services, sessions, corsOrigins, trustProxy, log }) {
@@ -18,7 +20,10 @@ export function createApp({ services, sessions, corsOrigins, trustProxy, log }) 
   app.set('trust proxy', trustProxy);
   app.use(helmet());
   app.use(cors({ origin: corsOrigins, methods: ['GET', 'POST', 'PUT'], allowedHeaders: ['content-type', 'authorization'] }));
-  app.use(limiter(240));
+  // Guests on the venue's Wi-Fi share an IP address with the door staff. Signed-in scanning is therefore
+  // counted by wallet, so that nobody else can use up its requests.
+  const scanner = (request) => request.path === '/api/checkin/verify' && readSession(request.get('authorization'), sessions)?.address;
+  app.use(limiter(240, { keyGenerator: (request) => scanner(request) || request.ip }));
   app.use('/api/auth', limiter(20));
   app.use('/api/metadata', limiter(10));
   // Large enough for the 5,000-address VIP list.

@@ -51,6 +51,23 @@ export function useLoad(load) {
 }
 
 /**
+ * Venue and description of an event. Null until they have loaded, which can take seconds, or if there are none.
+ * `load` is the client's `metadata` or `listedMetadata`.
+ */
+export function useMetadata(load, event) {
+  const [metadata, setMetadata] = useState(null);
+  useEffect(() => {
+    if (!event) return;
+    let current = true;
+    load(event).then((found) => current && found && setMetadata(found));
+    return () => {
+      current = false;
+    };
+  }, [load, event]);
+  return metadata;
+}
+
+/**
  * Run one user action at a time: { stage, error, run }. `stage` is the progress text, or null when idle.
  * `run` resolves to the action's result, or undefined if it failed.
  */

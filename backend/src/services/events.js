@@ -84,7 +84,7 @@ export function createEventService({ store, chain, ipfs, now }) {
       return { root, size };
     },
 
-    /** A signed-in wallet's own proof. Nobody can look up whether someone else is on the list. */
+    /** A signed-in wallet's own proof. It contains a neighbour's hash, which others can compare with a wallet they suspect. */
     async vipProof(rawId, session) {
       const id = valid.id(rawId, 'event id');
       const [stored, event] = await Promise.all([store.getVipList(id), chain.readEvent(id)]);

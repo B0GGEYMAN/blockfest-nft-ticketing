@@ -13,8 +13,10 @@ import {PricingLib} from "./PricingLib.sol";
 /// @notice ERC-721 event tickets with dynamic pricing, a VIP allowlist, scheduled refunds and on-chain check-in.
 /// @dev Money rules:
 ///      - Ticket payments sit in a per-event escrow until SETTLEMENT_DELAY after the event ends.
-///      - `liability` is the sum of the prices paid for live, unused tickets. It never exceeds `escrow`,
-///        so every refund this contract promises is funded.
+///      - `liability` is the sum of the prices paid for live tickets, used or not. It never exceeds
+///        `escrow`, so a cancelled event can always pay every ticket back in full.
+///      - `escrow - liability` is what early refunds left behind. It goes to the organiser after a normal
+///        event, and back to the people who returned those tickets after a cancellation.
 ///      - Refunds and proceeds become withdrawable credits (pull payments). Only `withdraw` and the
 ///        change from `buyTicket` send ether out.
 ///      - address(this).balance >= totalCredits + sum(escrow). Equality holds unless ether is forced in.
@@ -89,6 +91,8 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
     mapping(address account => uint256 amount) public credits;
     /// @notice Lifetime purchases per wallet and event. Refunds do not reset it.
     mapping(uint256 eventId => mapping(address buyer => uint256 count)) public purchases;
+    /// @notice What an account gave up by returning tickets early.
+    mapping(uint256 eventId => mapping(address account => uint256 amount)) public keptShares;
     /// @notice Scanner accounts the organiser authorised for an event.
     mapping(uint256 eventId => mapping(address account => bool allowed)) public isScanner;
 
@@ -106,6 +110,7 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
     );
     event TicketRefunded(uint256 indexed eventId, uint256 indexed tokenId, address indexed holder, uint256 amount);
     event TicketCheckedIn(uint256 indexed eventId, uint256 indexed tokenId, address indexed holder, address scanner);
+    event KeptShareReturned(uint256 indexed eventId, address indexed account, uint256 amount);
     event ProceedsReleased(uint256 indexed eventId, address indexed organiser, uint256 amount);
     event Withdrawal(address indexed account, address indexed to, uint256 amount);
 
@@ -127,6 +132,7 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
     error InsufficientPayment(uint256 price, uint256 sent);
     error TicketAlreadyUsed(uint256 tokenId);
     error RefundWindowClosed(uint256 tokenId);
+    error RefundBelowMin(uint256 amount, uint256 minAmount);
     error CheckInClosed(uint256 eventId);
     error ProceedsLocked(uint256 eventId, uint256 availableAt);
     error NothingToWithdraw();
@@ -187,7 +193,7 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
         emit ScannerSet(eventId, scanner, allowed);
     }
 
-    /// @notice Cancel an event, making every unused ticket refundable at the full price paid.
+    /// @notice Cancel an event, making every ticket, used or not, refundable at the full price paid.
     /// @dev Open to the organiser and the admin until the proceeds unlock.
     function cancelEvent(uint256 eventId) external {
         EventData storage e = _existing(eventId);
@@ -201,21 +207,14 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
     }
 
     /// @notice Move an event's proceeds into the organiser's credits.
-    /// @dev After a normal event this is the whole escrow, once `settlementTime` has passed. After a
-    ///      cancellation it is only what is not owed to holders of unused tickets.
+    /// @dev Only once `settlementTime` has passed. A cancelled event pays its organiser nothing.
     function releaseProceeds(uint256 eventId) external onlyOrganiser(eventId) returns (uint256 amount) {
-        Ledger storage ledger = _ledgers[eventId];
-        if (_events[eventId].cancelled) {
-            amount = ledger.escrow - ledger.liability;
-            ledger.escrow = ledger.liability;
-        } else {
-            uint256 availableAt = settlementTime(eventId);
-            if (block.timestamp < availableAt) revert ProceedsLocked(eventId, availableAt);
-            amount = ledger.escrow;
-            ledger.escrow = 0;
-            ledger.liability = 0;
-        }
+        if (_events[eventId].cancelled) revert EventIsCancelled(eventId);
+        uint256 availableAt = settlementTime(eventId);
+        if (block.timestamp < availableAt) revert ProceedsLocked(eventId, availableAt);
+        amount = _ledgers[eventId].escrow;
         if (amount == 0) revert NothingToWithdraw();
+        delete _ledgers[eventId];
         _credit(msg.sender, amount);
         emit ProceedsReleased(eventId, msg.sender, amount);
     }
@@ -250,27 +249,41 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
         if (change > 0) _sendEther(msg.sender, change);
     }
 
-    /// @notice Burn an unused ticket for a refund, credited to its current holder.
+    /// @notice Burn a ticket for a refund, credited to its current holder. A used ticket is refundable only
+    ///         after a cancellation, so checking guests in never gives the organiser a claim to their money.
     /// @dev The refund right travels with the ticket: whoever holds it is paid, based on the primary-sale
     ///      price, whatever was paid in a resale. Approved operators cannot refund.
-    function refundTicket(uint256 tokenId) external nonReentrant returns (uint256 amount) {
+    /// @param minAmount The least the holder accepts, in case the refund drops before the transaction lands.
+    function refundTicket(uint256 tokenId, uint256 minAmount) external nonReentrant returns (uint256 amount) {
         if (_requireOwned(tokenId) != msg.sender) revert NotTicketHolder(tokenId, msg.sender);
         Ticket memory ticket = _tickets[tokenId];
-        if (ticket.used) revert TicketAlreadyUsed(tokenId);
-
         EventData storage e = _events[ticket.eventId];
+        if (ticket.used && !e.cancelled) revert TicketAlreadyUsed(tokenId);
+
         uint256 bps = e.cancelled ? BPS : refundBps(e.startTime, block.timestamp);
         if (bps == 0) revert RefundWindowClosed(tokenId);
         amount = (uint256(ticket.paid) * bps) / BPS;
+        if (amount < minAmount) revert RefundBelowMin(amount, minAmount);
 
-        delete _tickets[tokenId];
+        delete _tickets[tokenId]; // before the burn, because `_update` refuses to move a used ticket
         _burn(tokenId);
         _tiers[ticket.eventId][ticket.tier].sold -= 1;
         Ledger storage ledger = _ledgers[ticket.eventId];
         ledger.liability -= ticket.paid;
         ledger.escrow -= uint128(amount); // amount <= paid, a uint96
+        if (amount < ticket.paid) keptShares[ticket.eventId][msg.sender] += ticket.paid - amount;
         _credit(msg.sender, amount);
         emit TicketRefunded(ticket.eventId, tokenId, msg.sender, amount);
+    }
+
+    /// @notice After a cancellation, collect what the caller gave up by returning tickets early.
+    function claimKeptShare(uint256 eventId) external returns (uint256 amount) {
+        if (_existing(eventId).cancelled) amount = keptShares[eventId][msg.sender];
+        if (amount == 0) revert NothingToWithdraw();
+        keptShares[eventId][msg.sender] = 0;
+        _ledgers[eventId].escrow -= uint128(amount); // at most what the caller paid, so it fits
+        _credit(msg.sender, amount);
+        emit KeptShareReturned(eventId, msg.sender, amount);
     }
 
     /// @notice Send all of the caller's credits to `to`.
@@ -286,7 +299,7 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
 
     // ---------------------------------------------------------------- check-in
 
-    /// @notice Mark a ticket as used. It can no longer be refunded.
+    /// @notice Mark a ticket as used. It cannot be transferred until the event ends. No money moves.
     /// @param holder The holder the scanner verified; reverts if the ticket has since been transferred.
     function checkIn(uint256 tokenId, address holder) external {
         address owner = _requireOwned(tokenId);
@@ -303,7 +316,6 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
         }
 
         ticket.used = true;
-        _ledgers[eventId].liability -= ticket.paid;
         emit TicketCheckedIn(eventId, tokenId, holder, msg.sender);
     }
 
@@ -343,8 +355,8 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
     function refundQuote(uint256 tokenId) external view returns (uint256) {
         _requireOwned(tokenId);
         Ticket memory ticket = _tickets[tokenId];
-        if (ticket.used) return 0;
         EventData storage e = _events[ticket.eventId];
+        if (ticket.used && !e.cancelled) return 0;
         uint256 bps = e.cancelled ? BPS : refundBps(e.startTime, block.timestamp);
         return (uint256(ticket.paid) * bps) / BPS;
     }
@@ -437,6 +449,13 @@ contract BlockFestTickets is ERC721Enumerable, AccessControl, Pausable, Reentran
         ledger.liability += uint128(price);
         emit TicketPurchased(eventId, tokenId, msg.sender, tier, price);
         _safeMint(msg.sender, tokenId);
+    }
+
+    /// @dev Until the event ends, a used ticket stays with its guest, so it cannot be sold as if it were still valid.
+    function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
+        Ticket memory ticket = _tickets[tokenId];
+        if (ticket.used && block.timestamp <= _events[ticket.eventId].endTime) revert TicketAlreadyUsed(tokenId);
+        return super._update(to, tokenId, auth);
     }
 
     function _credit(address account, uint256 amount) private {

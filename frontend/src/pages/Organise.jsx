@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
-import { SETTLEMENT_DELAY } from '../../../shared/pricing.js';
+import { useCallback, useState } from 'react';
 import { ActionButton, ConfirmButton } from '../components/ActionButton.jsx';
-import { EmptyState, LoadError, Notice } from '../components/Status.jsx';
+import EventNumberForm from '../components/EventNumberForm.jsx';
+import { EmptyState, Incomplete, LoadError, Notice } from '../components/Status.jsx';
 import { ConnectPrompt } from '../components/WalletBar.jsx';
 import { AppError } from '../lib/errors.js';
 import { formatDateTime, formatPayout, nowSeconds, parseEth, shortAddress } from '../lib/format.js';
 import { useAction, useLoad } from '../lib/hooks.js';
+import { collectable, settlesAt } from '../lib/tickets.js';
 import { useWallet } from '../lib/wallet.js';
 
 const DAY = 86_400;
@@ -129,6 +130,8 @@ function DoorAccess({ event }) {
   const [address, setAddress] = useState('');
   const [message, setMessage] = useState(null);
   const [active, setActive] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.href.split('#')[0]}#/door/${event.id}`;
 
   const allow = (button, who, allowed, done) => {
     setActive(button);
@@ -153,7 +156,9 @@ function DoorAccess({ event }) {
             <p>The door server ({shortAddress(server.address)}) records check-ins on chain. Authorise it once per event.</p>
             <ActionButton {...progress('server')} disabled={waiting} onClick={() => allow('server', server.address, true, 'Door server authorised.')}>Authorise door server</ActionButton>
           </>)}
-      <Field label="Staff wallet address" value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x…" spellCheck={false} hint="Staff wallets can use the Door page for this event. You already can." />
+      <p>Give your staff your wallet address and this link, which opens the door for this event only: <a href={link}>{link}</a></p>
+      <button className="link" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Link copied' : 'Copy door link'}</button>
+      <Field label="Staff wallet address" value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x…" spellCheck={false} hint="Staff wallets can check tickets in for this event. You already can." />
       <div className="row">
         <ActionButton {...progress('add')} disabled={waiting || !ADDRESS.test(address)} onClick={() => allow('add', address, true, 'Staff wallet added.')}>Add staff</ActionButton>
         <ActionButton {...progress('remove')} disabled={waiting || !ADDRESS.test(address)} className="quiet" onClick={() => allow('remove', address, false, 'Staff wallet removed.')}>Remove staff</ActionButton>
@@ -166,13 +171,12 @@ function DoorAccess({ event }) {
 
 function Money({ event, onChange }) {
   const { client } = useWallet();
-  const load = useCallback(() => client.money(event.id), [client, event.id]);
-  const { data, error: loadError, reload } = useLoad(load);
+  const load = useCallback(() => client.escrow(event.id), [client, event.id]);
+  const { data: escrow, error: loadError, reload } = useLoad(load);
   const { stage, error, run } = useAction();
   const [message, setMessage] = useState(null);
-  const settles = event.endTime + Number(SETTLEMENT_DELAY);
-  const settled = nowSeconds() >= settles;
-  const releasable = data && (event.cancelled ? data.escrow - data.liability : settled ? data.escrow : 0n);
+  const settled = nowSeconds() >= settlesAt(event);
+  const amount = escrow === null ? 0n : collectable(event, escrow);
 
   const act = (method, done) =>
     run(async (onStage) => {
@@ -185,11 +189,15 @@ function Money({ event, onChange }) {
     <section>
       <h4>Money</h4>
       {loadError && <Notice kind="error">{loadError}</Notice>}
-      {data && <p><strong>{formatPayout(data.escrow)}</strong> is held for this event. {!event.cancelled && !settled && `You can collect it from ${formatDateTime(settles)}.`}</p>}
-      {event.cancelled && data && <p>{formatPayout(data.liability)} of it is reserved for ticket holders.</p>}
-      {releasable > 0n && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(releasable)}</ActionButton>}
+      {escrow !== null && (
+        <p>
+          <strong>{formatPayout(escrow)}</strong> is held for this event.{' '}
+          {event.cancelled ? 'It goes back to ticket holders, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settlesAt(event))}.`}
+        </p>
+      )}
+      {amount > 0n && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(amount)}</ActionButton>}
       {!event.cancelled && !settled && (
-        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Every unused ticket becomes refundable in full. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
+        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Ticket holders get the original price back and you are paid nothing. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
           Cancel event
         </ConfirmButton>
       )}
@@ -199,11 +207,11 @@ function Money({ event, onChange }) {
   );
 }
 
-function ManagedEvent({ event, onChange }) {
+function ManagedEvent({ event, open, onChange }) {
   const seats = ['general', 'vip'].flatMap((key) => (event.tiers[key] ? [event.tiers[key]] : []));
   const sum = (field) => seats.reduce((total, tier) => total + tier[field], 0n).toString();
   return (
-    <details className="panel managed">
+    <details className="panel managed" open={open}>
       <summary>
         <h3>{event.name}</h3>
         <span>{event.cancelled ? 'Cancelled' : formatDateTime(event.startTime)}, {sum('sold')} of {sum('supply')} seats sold</span>
@@ -217,38 +225,72 @@ function ManagedEvent({ event, onChange }) {
   );
 }
 
-export default function Organise() {
+/** The form, or what to do without the organiser role. It loads by itself, so that it does not wait for the list. */
+function CreateOrAsk({ onCreated }) {
+  const { client, account } = useWallet();
+  const load = useCallback(() => client.isOrganiser(account), [client, account]);
+  const { data: allowed, error, loading, reload } = useLoad(load);
+  if (error) return <Incomplete busy={loading} onRetry={reload}>It could not be checked whether this wallet can create events. {error}</Incomplete>;
+  if (allowed === null) return null;
+  if (allowed) return <CreateEvent onCreated={onCreated} />;
+  return (
+    <EmptyState title="This wallet cannot create events">
+      The contract administrator grants the organiser role. Send them this address: <code className="address">{account}</code>
+    </EmptyState>
+  );
+}
+
+function AllEvents() {
   const { client, account } = useWallet();
   const [created, setCreated] = useState(null);
-  const load = useMemo(
-    () => account && (async () => {
-      const [allowed, events] = await Promise.all([client.isOrganiser(account), client.listEvents()]);
-      return { allowed, events: events.filter((event) => event.organiser === account) };
-    }),
-    [client, account],
-  );
+  const load = useCallback(() => client.myEvents(account), [client, account]);
   const { data, error, loading, reload } = useLoad(load);
 
+  return (
+    <>
+      {created && <Notice kind="success">Event created. <a href={`#/event/${created}`}>See its page</a>, then authorise the door server below.</Notice>}
+      {loading && !data && <p role="status">Looking for your events…</p>}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {data?.missed > 0 && <Incomplete busy={loading} onRetry={reload}>Some events could not be read, and yours may be among them.</Incomplete>}
+      {data?.found.length > 0 && (
+        <>
+          <h2>Your events</h2>
+          {data.found.map((event) => <ManagedEvent key={event.id} event={event} onChange={reload} />)}
+        </>
+      )}
+      <EventNumberForm page="organise" label="Open one of your events by its number" hint="The number is at the end of the address of the event's page." button="Open event" />
+      <CreateOrAsk onCreated={(id) => { setCreated(id); reload(); }} />
+    </>
+  );
+}
+
+/** One event of the caller, by its number. It needs only that event, so it works when the list is slow or incomplete. */
+function OneEvent({ id }) {
+  const { client, account } = useWallet();
+  const load = useCallback(async () => {
+    const event = await client.getEvent(id);
+    if (event.organiser !== account) throw new AppError(`Event ${id} belongs to another wallet.`);
+    return event;
+  }, [client, account, id]);
+  const { data: event, error, reload } = useLoad(load);
+
+  return (
+    <>
+      {!event && !error && <p role="status">Loading event {id}…</p>}
+      {error && <LoadError error={error} onRetry={reload} />}
+      {event && <ManagedEvent event={event} open onChange={reload} />}
+      <p><a href="#/organise">See all your events</a></p>
+    </>
+  );
+}
+
+export default function Organise({ param }) {
+  const { account } = useWallet();
   return (
     <section className="page narrow">
       <h1>Organise</h1>
       {!account && <ConnectPrompt>Events belong to the wallet that creates them.</ConnectPrompt>}
-      {account && loading && !data && <p role="status">Loading your events…</p>}
-      {error && <LoadError error={error} onRetry={reload} />}
-      {created && <Notice kind="success">Event created. <a href={`#/event/${created}`}>See its page</a>, then authorise the door server below.</Notice>}
-      {data?.events.length > 0 && (
-        <>
-          <h2>Your events</h2>
-          {data.events.map((event) => <ManagedEvent key={event.id} event={event} onChange={reload} />)}
-        </>
-      )}
-      {data && (data.allowed
-        ? <CreateEvent onCreated={(id) => { setCreated(id); reload(); }} />
-        : (
-          <EmptyState title="This wallet cannot create events">
-            The contract administrator grants the organiser role. Send them this address: <code className="address">{account}</code>
-          </EmptyState>
-        ))}
+      {account && (param ? <OneEvent id={param} /> : <AllEvents />)}
     </section>
   );
 }

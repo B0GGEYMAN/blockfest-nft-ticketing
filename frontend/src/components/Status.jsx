@@ -26,6 +26,15 @@ export function LoadError({ error, onRetry, children }) {
   );
 }
 
+/** Shown with a list when some of it could not be read. `children` says what may be missing. */
+export function Incomplete({ busy, onRetry, children }) {
+  return (
+    <Notice kind="warning">
+      {children} <button className="link" disabled={busy} onClick={onRetry}>{busy ? 'Trying again…' : 'Try again'}</button>
+    </Notice>
+  );
+}
+
 export function TicketSkeleton({ count = 3, label }) {
   return (
     <div role="status" aria-label={label}>

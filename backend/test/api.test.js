@@ -39,7 +39,10 @@ test('session tokens expire and cannot be forged', () => {
   const forged = `${Buffer.from(JSON.stringify({ address: BOB, expiresAt: 9e12 })).toString('base64url')}.${mac}`;
   assert.equal(h.sessions.read(forged), null);
   for (const junk of [undefined, '', '.', 'a.b', `${token}.x`]) assert.equal(h.sessions.read(junk), null);
-  h.clock.now += 7_200;
+  // Doors open 12 hours before the start, and guests on the same network can block a second sign-in.
+  h.clock.now += 12 * 3_600 - 1;
+  assert.equal(h.sessions.read(token).address, ALICE);
+  h.clock.now += 1;
   assert.equal(h.sessions.read(token), null);
 });
 
@@ -169,8 +172,13 @@ test('configuration errors are reported together and never echo secrets', () => 
     for (const name of ['IPFS_GATEWAY', 'CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
     return !error.message.includes('hunter2');
   });
-  const config = loadConfig({ SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` });
-  assert.equal(config.chainId, 11_155_111);
+});
+
+test('the server is reachable from this machine only, unless HOST says otherwise', () => {
+  const env = { SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` };
+  assert.equal(loadConfig(env).host, '127.0.0.1');
+  assert.equal(loadConfig({ ...env, HOST: '0.0.0.0' }).host, '0.0.0.0');
+  assert.equal(loadConfig(env).chainId, 11_155_111);
 });
 
 test('unexpected errors do not leak details', () => {

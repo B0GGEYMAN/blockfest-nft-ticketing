@@ -1,7 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-/** Stateless bearer tokens: base64url(JSON) + "." + HMAC-SHA256. */
-export function createSessions({ secret, now, ttlSeconds = 2 * 60 * 60 }) {
+/**
+ * Stateless bearer tokens: base64url(JSON) + "." + HMAC-SHA256. They last as long as doors can be open before an
+ * event starts, so that staff can sign in early. What a wallet may do is read from the contract for each request.
+ */
+export function createSessions({ secret, now, ttlSeconds = 12 * 60 * 60 }) {
   const sign = (body) => createHmac('sha256', secret).update(body).digest();
 
   return {

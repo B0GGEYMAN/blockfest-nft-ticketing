@@ -60,12 +60,13 @@ export function createHarness() {
   const randomHex = (bytes) => (++counter).toString(16).padStart(bytes * 2, '0');
   const ipfs = { pinned: [], async pinJson(doc) { ipfs.pinned.push(doc); return 'ipfs://pinned'; }, fetchMetadata: async () => ({ venue: 'Main Block' }) };
 
-  const routes = createRoutes({
+  const services = {
     relayAddress: RELAY,
     auth: createAuthService({ store, chain, sessions, randomHex, now, origin: 'https://blockfest.example', chainId: 11_155_111 }),
     checkIn: createCheckInService({ store, chain, randomHex, now, doorCodeTtl: 60, log }),
     events: createEventService({ store, chain, ipfs, now }),
-  });
+  };
+  const routes = createRoutes(services);
 
   /** Call an endpoint the way app.js does, including session and error handling. */
   async function call(method, path, { body, as, params = {} } = {}) {
@@ -78,5 +79,5 @@ export function createHarness() {
     }
   }
 
-  return { call, chain, clock, store, sessions, ipfs };
+  return { call, chain, clock, store, sessions, ipfs, services, log };
 }
