@@ -30,8 +30,10 @@ function Shell({ client, onLeaveDemo }) {
 
   const refresh = useCallback(() => client.walletState().then(setWallet), [client]);
   useEffect(() => {
-    refresh();
-    return client.watchWallet(refresh);
+    // If the wallet does not answer, the page keeps the state it last knew.
+    const update = () => refresh().catch(console.warn);
+    update();
+    return client.watchWallet(update);
   }, [client, refresh]);
 
   useEffect(() => {

@@ -21,7 +21,7 @@ export function EmptyState({ title, children, action }) {
 export function LoadError({ error, onRetry, children }) {
   return (
     <EmptyState title="This did not load" action={<div className="row"><button className="button" onClick={onRetry}>Try again</button>{children}</div>}>
-      {error}
+      <span role="alert">{error}</span>
     </EmptyState>
   );
 }

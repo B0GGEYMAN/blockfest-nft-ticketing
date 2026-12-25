@@ -111,7 +111,8 @@ export function createLiveClient() {
       try {
         return await readEvent(id);
       } catch (error) {
-        if (error.revert?.name === 'UnknownEvent') throw new AppError('There is no event with this number.');
+        // INVALID_ARGUMENT: the address bar holds something that is not a number.
+        if (error.revert?.name === 'UnknownEvent' || error.code === 'INVALID_ARGUMENT') throw new AppError('There is no event with this number.');
         throw error;
       }
     },
