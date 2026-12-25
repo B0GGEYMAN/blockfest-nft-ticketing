@@ -2,6 +2,8 @@ import { buildVipTree } from '../../../shared/merkle.js';
 import { HttpError } from '../errors.js';
 import * as valid from '../validation.js';
 
+const MAX_CACHED_TREES = 20;
+
 /** Event index, metadata pinning and VIP lists. The chain stays the source of truth for terms and money. */
 export function createEventService({ store, chain, ipfs, now }) {
   async function ownEvent(rawId, session) {
@@ -16,6 +18,16 @@ export function createEventService({ store, chain, ipfs, now }) {
 
   const vipTree = (eventId, addresses) =>
     buildVipTree(addresses, { hashLeaf: (address) => chain.vipLeaf(eventId, address), hashPair: chain.hashPair });
+
+  // A proof needs the whole tree, and hashing 5,000 wallets blocks the server, so recent trees are kept.
+  const trees = new Map();
+  function cachedTree(eventId, { root, addresses }) {
+    if (!trees.has(root)) {
+      if (trees.size === MAX_CACHED_TREES) trees.delete(trees.keys().next().value);
+      trees.set(root, vipTree(eventId, addresses));
+    }
+    return trees.get(root);
+  }
 
   /** The stored list whose root is on chain, if any. A newer upload may still wait for its transaction. */
   const publishedList = (stored, event) => [stored, stored?.published].find((list) => list?.root === event.vipRoot);
@@ -76,7 +88,7 @@ export function createEventService({ store, chain, ipfs, now }) {
       if (!event) throw new HttpError(404, 'event_not_found', 'There is no such event on chain.');
       const published = publishedList(stored, event);
       const list = published ?? stored;
-      const proof = list && vipTree(id, list.addresses).proofFor(session.address);
+      const proof = list && cachedTree(id, list).proofFor(session.address);
       if (!proof) throw new HttpError(403, 'not_on_list', 'This wallet is not on the VIP list for this event.');
       if (!published) {
         throw new HttpError(409, 'list_not_published', 'The organiser has not published this version of the VIP list on chain yet.');

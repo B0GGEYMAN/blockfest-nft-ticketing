@@ -89,6 +89,18 @@ test('an unpublished new VIP list does not block the published one', async () =>
   assert.equal((await proof(ALICE)).body.error.code, 'not_on_list');
 });
 
+test('repeated proof requests do not hash the whole VIP list again', async () => {
+  const h = createHarness();
+  const members = Array.from({ length: 200 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`);
+  const { body } = await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses: members } });
+  h.chain.events[1].vipRoot = body.root;
+  let hashed = 0;
+  const { vipLeaf } = h.chain;
+  h.chain.vipLeaf = (...args) => (hashed++, vipLeaf(...args));
+  for (const as of [members[0], members[1], members[199], BOB]) await h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as });
+  assert.ok(hashed <= members.length, `${hashed} leaves hashed for 4 requests`);
+});
+
 test('metadata is validated and pinned for organisers only', async () => {
   const h = createHarness();
   const pin = (as, body) => h.call('post', '/api/metadata', { as, body });
