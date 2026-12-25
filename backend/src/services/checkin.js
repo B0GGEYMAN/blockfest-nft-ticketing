@@ -81,7 +81,8 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
         throw new HttpError(502, 'chain_rejected', 'The check-in did not go through on chain. Ask for a fresh code and try again.');
       }
       // An unconfirmed transaction keeps the lock, so the ticket cannot be admitted twice meanwhile.
-      if (result.confirmed) await unlock(tokenId);
+      // The guest does not wait for the store either: the chain has the last word on a confirmed one.
+      if (result.confirmed) unlock(tokenId);
 
       return {
         status: result.confirmed ? 'admitted' : 'pending',

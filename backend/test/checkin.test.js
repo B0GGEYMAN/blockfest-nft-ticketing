@@ -118,6 +118,14 @@ test('a guest checked in on chain is admitted even if the lock cannot be removed
   assert.equal(result.body.status, 'admitted');
 });
 
+test('a store that hangs does not delay an admission that is on chain', { timeout: 1_000 }, async () => {
+  const h = createHarness();
+  const code = await doorCode(h);
+  const { take } = h.store;
+  h.store.take = (kind, key) => (kind === 'lock' ? new Promise(() => {}) : take(kind, key));
+  assert.equal((await scan(h, code)).body.status, 'admitted');
+});
+
 test('no codes are issued for missing tickets, other wallets, cancelled events or closed doors', async () => {
   const h = createHarness();
   assertError(await challenge(h, '99'), 404, 'ticket_not_found');
