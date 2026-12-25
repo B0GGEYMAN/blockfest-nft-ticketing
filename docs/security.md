@@ -21,6 +21,7 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 
 - **Screenshot or copied code:** it expires after 60 seconds by default and works once. A copy scanned before the original still gets in, and the original is then refused. This is the remaining risk, so staff should scan from the guest's own screen.
 - **Changed code:** any change breaks the signature. The server also compares the message with the nonce it issued.
+- **Copy of the event:** another organiser can create a free event with the same name and make your staff and the relay its scanners, because `setScanner` asks nobody for consent. The door is therefore opened for one event number, and the server refuses codes for any other. Staff should open the link their own organiser gave them and compare the event number and organiser address on the page.
 - **Two scanners at once:** the nonce is consumed atomically, each ticket has a lock, and the contract refuses a second check-in.
 - **Guessing or flooding:** nonces are 32 random bytes, and requests are rate limited per IP address.
 

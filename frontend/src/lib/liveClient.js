@@ -185,7 +185,7 @@ export function createLiveClient() {
       const signature = await (await signer()).signTypedData(checkInDomain(config.chainId, config.contractAddress), CHECK_IN_TYPES, message);
       return { text: encodeDoorCode({ ...message, signature }), expiresAt };
     },
-    checkIn: async (code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { code }),
+    checkIn: async (eventId, code) => signedRequest(await signer(), 'POST', '/api/checkin/verify', { eventId, code }),
 
     // ------------------------------------------------------------ organisers
     isOrganiser: async (account) => reader.hasRole(await reader.ORGANISER_ROLE(), account),

@@ -138,10 +138,11 @@ export function createDemoClient() {
       // Random bytes in place of a wallet signature.
       return { text: encodeDoorCode({ eventId: ticket.eventId, tokenId, holder, nonce, expiresAt, signature: hex(65) }), expiresAt };
     },
-    async checkIn(text) {
+    async checkIn(eventId, text) {
       await pause(400);
       const code = decodeDoorCode(text);
       if (!code) throw new AppError('This is not a BlockFest door code.');
+      if (code.eventId !== eventId) throw new AppError(`This code is for event ${code.eventId}. This door is for event ${eventId}.`);
       if (code.expiresAt <= nowSeconds()) throw new AppError('This code has expired. Ask the guest to refresh it.');
       if (!challenges.delete(code.nonce)) throw new AppError('This code was already scanned. Ask the guest to refresh it.');
       const ticket = tickets.find((t) => t.tokenId === code.tokenId);

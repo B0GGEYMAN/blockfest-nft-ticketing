@@ -79,5 +79,5 @@ Serve `frontend/dist` from any static host over HTTPS; browsers allow camera acc
 1. Connect the organiser wallet and create an event that starts within 12 hours.
 2. On the Organise page, authorise the door server for the event.
 3. With a second wallet, buy a ticket and make a door code.
-4. With the organiser wallet, open the Door page and scan it.
+4. With the organiser wallet, open the event's door link from the Organise page and scan it.
 5. Confirm the `TicketCheckedIn` event on Etherscan.

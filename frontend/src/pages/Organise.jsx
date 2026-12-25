@@ -129,6 +129,8 @@ function DoorAccess({ event }) {
   const [address, setAddress] = useState('');
   const [message, setMessage] = useState(null);
   const [active, setActive] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.href.split('#')[0]}#/door/${event.id}`;
 
   const allow = (button, who, allowed, done) => {
     setActive(button);
@@ -153,7 +155,9 @@ function DoorAccess({ event }) {
             <p>The door server ({shortAddress(server.address)}) records check-ins on chain. Authorise it once per event.</p>
             <ActionButton {...progress('server')} disabled={waiting} onClick={() => allow('server', server.address, true, 'Door server authorised.')}>Authorise door server</ActionButton>
           </>)}
-      <Field label="Staff wallet address" value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x…" spellCheck={false} hint="Staff wallets can use the Door page for this event. You already can." />
+      <p>Give your staff your wallet address and this link, which opens the door for this event only: <a href={link}>{link}</a></p>
+      <button className="link" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Link copied' : 'Copy door link'}</button>
+      <Field label="Staff wallet address" value={address} onChange={(e) => setAddress(e.target.value.trim())} placeholder="0x…" spellCheck={false} hint="Staff wallets can check tickets in for this event. You already can." />
       <div className="row">
         <ActionButton {...progress('add')} disabled={waiting || !ADDRESS.test(address)} onClick={() => allow('add', address, true, 'Staff wallet added.')}>Add staff</ActionButton>
         <ActionButton {...progress('remove')} disabled={waiting || !ADDRESS.test(address)} className="quiet" onClick={() => allow('remove', address, false, 'Staff wallet removed.')}>Remove staff</ActionButton>

@@ -63,6 +63,18 @@ test('kept shares are found in cancelled events only', async () => {
   assert.deepEqual(sent, [['2']]);
 });
 
+test('a scan tells the server which event the door is for', async (t) => {
+  const answers = { '/api/auth/nonce': { nonce: 'n', message: 'm' }, '/api/auth/verify': { address: `0x${'ab'.repeat(20)}`, token: 't', expiresAt: 9e9 }, '/api/checkin/verify': { status: 'admitted' } };
+  const sent = {};
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    const { pathname } = new URL(url);
+    sent[pathname] = JSON.parse(body);
+    return Response.json(answers[pathname]);
+  });
+  assert.equal((await client.checkIn('3', 'BF1.code')).status, 'admitted');
+  assert.deepEqual(sent['/api/checkin/verify'], { eventId: '3', code: 'BF1.code' });
+});
+
 test("an event page shows the contract's price, because this device's clock may be wrong", async () => {
   const startTime = BigInt(Math.floor(Date.now() / 1000)) + 20n * 86_400n;
   const tier = { basePrice: 20_000n, floorPrice: 0n, capPrice: 90_000n, supply: 100n, sold: 50n };

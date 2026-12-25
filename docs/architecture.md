@@ -77,7 +77,8 @@ sequenceDiagram
     API->>C: owner, status, event times
     API-->>G: nonce, valid for 60 seconds
     G->>G: wallet signs the EIP-712 message, app shows the QR
-    S->>API: POST /api/checkin/verify with the scanned text
+    S->>API: POST /api/checkin/verify with the door's event id and the scanned text
+    API->>API: is the code for this event?
     API->>C: is this staff wallet a scanner for the event?
     API->>API: expiry and signature
     API->>C: owner and status again
@@ -86,6 +87,8 @@ sequenceDiagram
     C-->>API: mined, ticket marked as used
     API-->>S: Admit
 ```
+
+Staff open the door for one event (`#/door/<event id>`), from a link that the organiser copies on the Organise page. A code for any other event is refused with `wrong_event`.
 
 The nonce is used up only after every read has succeeded, so a network failure during the checks does not cost the guest their code. The relay signs the transaction itself, so its hash is known even if the node's reply to the submission is lost. The server then asks for the receipt every 2 seconds and ignores failed requests. If it has not seen the transaction mined after 45 seconds, the response is `pending` and the ticket stays locked for 10 minutes.
 
@@ -104,7 +107,7 @@ Endpoints marked "yes" need `Authorization: Bearer <token>` from `/api/auth/veri
 | `GET /api/events/:id/vip-proof` | yes | The signed-in wallet's own proof |
 | `POST /api/metadata` | yes, `ORGANISER_ROLE` | Validate and pin event metadata |
 | `POST /api/checkin/challenge` | | Nonce for a door code, with its expiry time and its lifetime in seconds |
-| `POST /api/checkin/verify` | yes, scanner for the event | Verify a code and check the ticket in |
+| `POST /api/checkin/verify` | yes, scanner for the event | Verify a code for the event in `eventId` and check the ticket in |
 
 Errors look like `{ "error": { "code": "code_expired", "message": "…" } }`. Codes are stable, and messages are written to be shown to people.
 

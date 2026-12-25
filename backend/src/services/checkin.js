@@ -46,7 +46,13 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
     async verify(body, session) {
       const code = decodeDoorCode(body?.code);
       if (!code) throw new HttpError(400, 'unreadable_code', 'This is not a BlockFest door code.');
-      const { eventId, tokenId, nonce, expiresAt, signature } = code;
+      // The door names its event. The code must not choose it: any organiser can create an event with the
+      // same name and make this wallet and the relay its scanners, without asking either.
+      const eventId = valid.id(body.eventId, 'eventId');
+      if (code.eventId !== eventId) {
+        throw new HttpError(422, 'wrong_event', `This code is for event ${code.eventId}. This door is for event ${eventId}.`);
+      }
+      const { tokenId, nonce, expiresAt, signature } = code;
       const holder = code.holder.toLowerCase();
 
       if (!(await chain.canCheckIn(eventId, session.address))) {

@@ -9,7 +9,9 @@ const ME = '0xde30000000000000000000000000000000000001';
 test('the demo pays nothing to an organiser who checks everybody in and cancels', async () => {
   const client = createDemoClient();
   const ticket = (await client.myTickets()).find((t) => t.event.id === '3'); // doors are open, and we are its organiser
-  await client.checkIn((await client.doorCode(ticket.tokenId, ME)).text);
+  const { text } = await client.doorCode(ticket.tokenId, ME);
+  await assert.rejects(client.checkIn('2', text), /This door is for event 2/);
+  await client.checkIn('3', text);
   await client.cancelEvent('3');
   await assert.rejects(client.releaseProceeds('3'), /cancelled/);
   assert.equal(await client.credits(), 0n);

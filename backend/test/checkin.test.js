@@ -4,11 +4,12 @@ import { encodeDoorCode } from '../../shared/checkin.js';
 import { ALICE, BOB, RELAY, SCANNER, checkInMessage, createHarness, sign } from './helpers.js';
 
 const challenge = (h, tokenId = '7', holder = ALICE) => h.call('post', '/api/checkin/challenge', { body: { tokenId, holder } });
-const scan = (h, code, as = SCANNER) => h.call('post', '/api/checkin/verify', { body: { code }, as });
+/** Scan at the door of event 1. */
+const scan = (h, code, as = SCANNER) => h.call('post', '/api/checkin/verify', { body: { eventId: '1', code }, as });
 
 /** Request a challenge and sign it, as the ticket page does. */
-async function doorCode(h, { tokenId = '7', signer = ALICE, change = {} } = {}) {
-  const message = checkInMessage((await challenge(h, tokenId)).body);
+async function doorCode(h, { tokenId = '7', holder = ALICE, signer = ALICE, change = {} } = {}) {
+  const message = checkInMessage((await challenge(h, tokenId, holder)).body);
   return encodeDoorCode({ ...message, ...change, signature: sign(signer, { ...message, ...change }) });
 }
 
@@ -67,6 +68,28 @@ test('a code signed by anyone but the holder is refused', async () => {
 test('a nonce issued for one ticket cannot admit another', async () => {
   const h = createHarness();
   assertError(await scan(h, await doorCode(h, { change: { tokenId: '8' } })), 422, 'code_mismatch');
+});
+
+test('a ticket for a copy of the event does not open this door', async () => {
+  const h = createHarness();
+  // Another organiser creates a free event with the same name and makes our staff and the relay its scanners.
+  // The contract asks neither of them for consent.
+  h.chain.events[2] = { ...h.chain.events[1], organiser: BOB };
+  h.chain.tickets[99] = { owner: BOB, eventId: '2', tier: 'vip', used: false };
+  h.chain.scanners.add(`2:${SCANNER}`).add(`2:${RELAY}`);
+
+  const fake = await doorCode(h, { tokenId: '99', holder: BOB, signer: BOB });
+  assertError(await scan(h, fake), 422, 'wrong_event');
+  const relabelled = await doorCode(h, { tokenId: '99', holder: BOB, signer: BOB, change: { eventId: '1' } });
+  assertError(await scan(h, relabelled), 422, 'code_mismatch');
+  assert.deepEqual(h.chain.submitted, []);
+});
+
+test('a door has to say which event it is for', async () => {
+  const h = createHarness();
+  const code = await doorCode(h);
+  assertError(await h.call('post', '/api/checkin/verify', { body: { code }, as: SCANNER }), 400, 'invalid_input');
+  assert.equal((await scan(h, code)).status, 200, 'the refusal must not use up the code');
 });
 
 test('a ticket sold after the code was made is refused', async () => {
