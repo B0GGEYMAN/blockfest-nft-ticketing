@@ -7,6 +7,7 @@ register('./stubs/hooks.js', import.meta.url);
 globalThis.ethereum = {};
 const { contract } = await import('ethers');
 const { createLiveClient } = await import('../src/lib/liveClient.js');
+const { currentPrice } = await import('../src/lib/tickets.js');
 
 const client = createLiveClient();
 const SHOWN = 20_000n;
@@ -50,4 +51,17 @@ test('returning a ticket reports the credited amount, and stops if the refund dr
   sent = fakeContract({ refundQuote: async () => 6_000n });
   await assert.rejects(client.refund({ tokenId: '5', refund: 9_000n }), /The refund dropped/);
   assert.deepEqual(sent, []);
+});
+
+test("an event page shows the contract's price, because this device's clock may be wrong", async () => {
+  const startTime = BigInt(Math.floor(Date.now() / 1000)) + 20n * 86_400n;
+  const tier = { basePrice: 20_000n, floorPrice: 0n, capPrice: 90_000n, supply: 100n, sold: 50n };
+  fakeContract({
+    eventInfo: async () => ({ name: 'Party', organiser: '0xAB', startTime, endTime: startTime + 60n, maxPerWallet: 4n, cancelled: false, vipRoot: '0x0', metadataURI: '' }),
+    tierInfo: async (_id, id) => (id === 0 ? tier : { ...tier, supply: 0n }),
+    quote: async () => 21_999n,
+  });
+  const event = await client.getEvent('1');
+  assert.equal(currentPrice(event, event.tiers.general), 21_999n);
+  assert.equal(event.tiers.vip, null);
 });

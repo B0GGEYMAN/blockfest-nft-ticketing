@@ -10,8 +10,12 @@ export const TIERS = [
 
 export const tierById = (id) => TIERS.find((tier) => tier.id === id);
 
-/** Price of a tier's next ticket right now, computed the same way as the contract. */
+/**
+ * Price of a tier's next ticket: the contract's own quote where the page loaded one, or else computed the
+ * same way. A device clock that is days slow would compute a price that is too low to buy at.
+ */
 export function currentPrice(event, tier) {
+  if (tier.quote !== undefined) return tier.quote;
   const timeLeft = BigInt(Math.max(0, event.startTime - nowSeconds()));
   return ticketPrice({ ...tier, timeLeft });
 }

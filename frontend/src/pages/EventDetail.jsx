@@ -80,7 +80,7 @@ export default function EventDetail({ param }) {
   const { client } = useWallet();
   const load = useCallback(() => client.getEvent(param), [client, param]);
   const { data: event, error, loading, reload } = useLoad(load);
-  useNow(15); // keeps the displayed prices current
+  useNow(15); // keeps the countdown and the sale status current
 
   if (error && !event) return <section className="page"><LoadError error={error} onRetry={reload}><a className="button quiet" href="#/events">See all events</a></LoadError></section>;
   if (loading && !event) return <section className="page"><TicketSkeleton count={2} label="Loading event" /></section>;

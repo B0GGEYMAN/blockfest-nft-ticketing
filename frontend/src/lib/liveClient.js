@@ -6,7 +6,7 @@ import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
 import { nowSeconds } from './format.js';
 import { minedReceipt } from './receipt.js';
-import { checkRefund, maxPrice } from './tickets.js';
+import { TIERS, checkRefund, maxPrice } from './tickets.js';
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
@@ -109,7 +109,10 @@ export function createLiveClient() {
     },
     async getEvent(id) {
       try {
-        return await readEvent(id);
+        const event = await readEvent(id);
+        const offered = TIERS.filter(({ key }) => event.tiers[key]);
+        await Promise.all(offered.map(async ({ key, id: tierId }) => { event.tiers[key].quote = await reader.quote(id, tierId); }));
+        return event;
       } catch (error) {
         // INVALID_ARGUMENT: the address bar holds something that is not a number.
         if (error.revert?.name === 'UnknownEvent' || error.code === 'INVALID_ARGUMENT') throw new AppError('There is no event with this number.');
