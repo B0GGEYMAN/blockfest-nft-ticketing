@@ -4,6 +4,7 @@ import { CHECK_IN_TYPES, checkInDomain, encodeDoorCode } from '../../../shared/c
 import { request, signOut, signedRequest } from './api.js';
 import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
+import { minedReceipt } from './receipt.js';
 
 // Room for the price to move between quoting and mining. The contract returns what is not used.
 const SLIPPAGE_PERCENT = 3n;
@@ -30,7 +31,7 @@ export function createLiveClient() {
     onStage?.('Confirm in your wallet');
     const transaction = await contract[method](...args);
     onStage?.('Waiting for the network');
-    return transaction.wait();
+    return minedReceipt(transaction);
   }
 
   const tier = (t) =>
