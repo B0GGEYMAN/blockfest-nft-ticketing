@@ -5,6 +5,18 @@ const PIN_URL = 'https://api.pinata.cloud/pinning/pinJSONToIPFS';
 const CID_PATH = /^ipfs:\/\/([A-Za-z0-9]{46,100}(?:\/[\w-][\w.-]*)*)$/;
 const MAX_METADATA_BYTES = 64 * 1024;
 
+/** Body as text, or null if it is too large. Stops reading there, because Content-Length is optional. */
+async function readLimited(response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > MAX_METADATA_BYTES) return null;
+    chunks.push(chunk);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 export function createIpfs({ jwt, gateway, fetch = globalThis.fetch, log }) {
   return {
     /** Pin a JSON document and return its ipfs:// address. */
@@ -44,9 +56,8 @@ export function createIpfs({ jwt, gateway, fetch = globalThis.fetch, log }) {
       try {
         const response = await fetch(new URL(path, gateway), { signal: AbortSignal.timeout(10_000) });
         if (!response.ok) return null;
-        if (Number(response.headers.get('content-length') ?? 0) > MAX_METADATA_BYTES) return null;
-        const body = await response.text();
-        return body.length > MAX_METADATA_BYTES ? null : validateMetadata(JSON.parse(body));
+        const body = await readLimited(response);
+        return body === null ? null : validateMetadata(JSON.parse(body));
       } catch (error) {
         log.error('metadata unavailable', { uri, error: error.message });
         return null;

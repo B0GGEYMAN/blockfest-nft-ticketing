@@ -136,9 +136,23 @@ test('metadata is fetched only from the IPFS gateway', async () => {
   assert.deepEqual(urls, [`https://gw.example/ipfs/${CID}/1.json`]);
 });
 
+test('oversized metadata is abandoned, even when the gateway does not announce its size', { timeout: 5_000 }, async () => {
+  let sent = 0;
+  const endless = () => new Response(new ReadableStream({
+    pull(controller) {
+      sent += 16_384;
+      if (sent > 50_000_000) return controller.close();
+      controller.enqueue(new Uint8Array(16_384).fill(32));
+    },
+  }));
+  const ipfs = createIpfs({ jwt: '', gateway: 'https://gw.example/ipfs/', log, fetch: async () => endless() });
+  assert.equal(await ipfs.fetchMetadata(`ipfs://${CID}`), null);
+  assert.ok(sent < 200_000, `read ${sent} bytes`);
+});
+
 test('configuration errors are reported together and never echo secrets', () => {
-  assert.throws(() => loadConfig({ SCANNER_PRIVATE_KEY: 'hunter2', SESSION_SECRET: 'short', CORS_ORIGINS: '*' }), (error) => {
-    for (const name of ['CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
+  assert.throws(() => loadConfig({ SCANNER_PRIVATE_KEY: 'hunter2', SESSION_SECRET: 'short', CORS_ORIGINS: '*', IPFS_GATEWAY: 'https://gw.example/ipfs' }), (error) => {
+    for (const name of ['IPFS_GATEWAY', 'CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
     return !error.message.includes('hunter2');
   });
   const config = loadConfig({ SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` });
