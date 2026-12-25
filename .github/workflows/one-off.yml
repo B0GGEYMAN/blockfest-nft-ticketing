@@ -5,40 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
-  contracts:
+  torch:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: contracts } }
+    strategy:
+      fail-fast: false
+      matrix: { v: ["2.9.1 0.24.1", "2.10.* 0.25.*", "2.12.*", "2.13.*", "2.14.*", "2.15.*", "2.16.*"] }
     steps:
-      - uses: actions/checkout@v4
-      - uses: foundry-rs/foundry-toolchain@v1
-      - run: make install
-      - run: forge build --sizes
-      - run: forge test -vv
-      - run: git ls-remote https://github.com/foundry-rs/foundry-toolchain refs/tags/v1 'refs/tags/v1.*' | tail -5
-        if: always()
-  npm:
-    runs-on: ubuntu-latest
-    strategy: { matrix: { part: [backend, frontend] } }
-    defaults: { run: { working-directory: "${{ matrix.part }}" } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-      - run: npm audit || true
-      - run: npm outdated || true
-      - run: |
-          sha256sum package-lock.json; echo LOCKSTART; gzip -9c package-lock.json | base64 -w 180; echo LOCKEND
-  python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -q uv pip-audit
+        with: { python-version: "3.11" }
       - run: |
-          for f in audit/*.txt; do n=/tmp/$(basename $f); echo "=== $f"; uv pip compile -q --python-version 3.12 $f -o $n || continue; grep -E '^(torch|torchvision|keras|tensorflow|flask|werkzeug|joblib|scikit-learn|mediapipe|opencv|ultralytics|effdet|timm|pillow|paho|requests|jinja2|numpy)' $n; pip-audit --no-deps --disable-pip -r $n 2>&1 | tail -25; done
+          set -- ${{ matrix.v }}; pip install -q "torch==$1" "torchvision${2:+==$2}" --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "effdet>=0.4.1" pip-audit
+          pip list | grep -iE "^(torch|torchvision|effdet|timm|numpy) "
       - run: |
-          for py in 3.10 3.11; do echo "keras on $py"; printf 'keras>=3.12.3,!=3.13.*,!=3.14.*\ntensorflow\nmediapipe\n' > /tmp/k.txt; uv pip compile -q --python-version $py /tmp/k.txt | grep -E '^(keras|tensorflow|mediapipe|numpy)=' || echo "does not resolve"; done
-      - run: |
-          for v in lite full heavy; do for r in latest 1; do curl -sSfL -o m.task "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_$v/float16/$r/pose_landmarker_$v.task" && echo "$v $r $(sha256sum m.task | cut -d' ' -f1) $(stat -c %s m.task)" || echo "$v $r missing"; done; done
+          python -W default - <<'P'
+          import torch
+          from effdet import create_model
+          m = create_model("tf_efficientdet_d0", bench_task="predict", pretrained=True).eval()
+          with torch.no_grad(): out = m(torch.zeros(1, 3, 512, 512))
+          print("WORKS", torch.__version__, tuple(out.shape), float(out.abs().sum()))
+          P
+      - if: always()
+        run: pip freeze | grep -E "^torch==" | sed 's/+cpu//' > r.txt; pip-audit --no-deps --disable-pip -r r.txt 2>&1 | grep -E "^torch|No known" || true
