@@ -22,8 +22,11 @@ export function useRoute() {
 export function useLoad(load) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const latest = useRef(0);
+  const current = useRef(null); // the `load` whose data belongs on the page
 
   const reload = useCallback(async () => {
+    // An action started before `load` changed, for example by another wallet, still holds the old reload.
+    if (load !== current.current) return;
     const ticket = ++latest.current;
     if (!load) return setState({ data: null, error: null, loading: false });
     setState((previous) => ({ ...previous, error: null, loading: true }));
@@ -36,12 +39,13 @@ export function useLoad(load) {
   }, [load]);
 
   useEffect(() => {
+    current.current = load;
     setState({ data: null, error: null, loading: true });
     reload();
     return () => {
       latest.current += 1;
     };
-  }, [reload]);
+  }, [load, reload]);
 
   return { ...state, reload };
 }
