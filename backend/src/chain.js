@@ -1,7 +1,7 @@
 import { AbiCoder, Contract, FetchRequest, JsonRpcProvider, Wallet, concat, getAddress, keccak256, verifyMessage, verifyTypedData } from 'ethers';
 import { BLOCKFEST_ABI, TIER } from '../../shared/abi.js';
 import { CHECK_IN_TYPES, checkInDomain } from '../../shared/checkin.js';
-import { wasMined } from './confirmation.js';
+import { broadcast, wasMined } from './confirmation.js';
 
 /** VIP leaf as computed by BlockFestTickets.vipLeaf. */
 export function vipLeaf(chainId, contractAddress, eventId, account) {
@@ -29,7 +29,7 @@ export const recoverCheckInSigner = (domain, message, signature) =>
   recover(() => verifyTypedData(domain, CHECK_IN_TYPES, message, signature));
 
 /** Everything the services need from Ethereum. Addresses are lower-case, times are numbers, ids are strings. */
-export async function createChain({ rpcUrl, chainId, contractAddress, scannerPrivateKey, rpcTimeoutMs = 10_000 }) {
+export async function createChain({ rpcUrl, chainId, contractAddress, scannerPrivateKey, log, rpcTimeoutMs = 10_000 }) {
   // ethers waits 5 minutes by default, and a check-in that hangs holds up all the ones queued behind it.
   const rpc = new FetchRequest(rpcUrl);
   rpc.timeout = rpcTimeoutMs;
@@ -98,10 +98,16 @@ export async function createChain({ rpcUrl, chainId, contractAddress, scannerPri
       (await nullOn('UnknownEvent', () => contract.canCheckIn(eventId, account))) ?? false,
     isOrganiser: (account) => contract.hasRole(organiserRole, account),
 
-    /** Submit a check-in. `confirmed` is false if it is not known to be mined; reverts throw. */
+    /** Submit a check-in. `confirmed` is false if it is not known to be mined; refusals and reverts throw. */
     async checkIn(tokenId, holder) {
-      const transaction = await submit(() => contract.checkIn(tokenId, holder));
-      return { hash: transaction.hash, confirmed: await wasMined(() => provider.getTransactionReceipt(transaction.hash)) };
+      const hash = await submit(async () => {
+        // Signing here, not in ethers, gives the hash before anything is sent. Errors up to that point are final.
+        const call = await contract.checkIn.populateTransaction(tokenId, holder);
+        const signed = await relay.signTransaction(await relay.populateTransaction(call));
+        await broadcast(() => provider.send('eth_sendRawTransaction', [signed]), log);
+        return keccak256(signed);
+      });
+      return { hash, confirmed: await wasMined(() => provider.getTransactionReceipt(hash)) };
     },
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { wasMined } from '../src/confirmation.js';
+import { broadcast, wasMined } from '../src/confirmation.js';
 
 const quick = { waitMs: 60, pollMs: 5 };
 const down = () => Promise.reject(Object.assign(new Error('node is down'), { code: 'SERVER_ERROR' }));
@@ -22,4 +22,14 @@ test('a transaction that is not seen in time is neither confirmed nor failed', a
 
 test('a revert is a failure', async () => {
   await assert.rejects(wasMined(node(async () => null, async () => ({ status: 0 })), quick), /reverted/);
+});
+
+test('only a refusal by the node means that a transaction was not sent', async () => {
+  const logged = [];
+  const log = { error: (message) => logged.push(message) };
+  const failWith = (code) => broadcast(() => Promise.reject(Object.assign(new Error(code), { code })), log);
+  for (const code of ['INSUFFICIENT_FUNDS', 'NONCE_EXPIRED', 'REPLACEMENT_UNDERPRICED']) await assert.rejects(failWith(code), { code });
+  assert.equal(logged.length, 0);
+  for (const code of ['TIMEOUT', 'SERVER_ERROR', 'UNKNOWN_ERROR']) await failWith(code);
+  assert.equal(logged.length, 3, 'an unclear outcome is logged');
 });

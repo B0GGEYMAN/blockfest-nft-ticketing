@@ -20,7 +20,7 @@ const randomHex = (bytes) => randomBytes(bytes).toString('hex');
 
 async function main() {
   const config = loadConfig(process.env);
-  const chain = await createChain(config);
+  const chain = await createChain({ ...config, log });
   const store =
     config.store === 'firestore'
       ? (await import('./stores/firestore.js')).createFirestoreStore({ now })
