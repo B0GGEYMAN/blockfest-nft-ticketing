@@ -50,12 +50,14 @@ contract Handler is Test {
         uint256 expected = tickets.refundQuote(tokenId);
         if (expected == 0) return;
         vm.prank(holder);
-        assertEq(tickets.refundTicket(tokenId), expected, "refund differs from quote");
+        assertEq(tickets.refundTicket(tokenId, expected), expected, "refund differs from quote");
     }
 
     function transfer(uint256 tokenSeed, uint256 actorSeed) external counted {
         if (tickets.totalSupply() == 0) return;
         (uint256 tokenId, address holder) = _token(tokenSeed);
+        BlockFestTickets.Ticket memory ticket = tickets.ticketInfo(tokenId);
+        if (ticket.used && block.timestamp <= tickets.eventInfo(ticket.eventId).endTime) return;
         vm.prank(holder);
         tickets.transferFrom(holder, _actor(actorSeed), tokenId);
     }
@@ -82,13 +84,20 @@ contract Handler is Test {
 
     function release(uint256 eventSeed) external counted {
         uint256 id = _event(eventSeed);
-        BlockFestTickets.Ledger memory ledger = tickets.ledgerInfo(id);
-        bool cancelled = tickets.eventInfo(id).cancelled;
-        if (!cancelled && block.timestamp < tickets.settlementTime(id)) return;
-        uint256 expected = cancelled ? ledger.escrow - ledger.liability : ledger.escrow;
+        if (tickets.eventInfo(id).cancelled || block.timestamp < tickets.settlementTime(id)) return;
+        uint256 expected = tickets.ledgerInfo(id).escrow;
         if (expected == 0) return;
         vm.prank(organiser);
         assertEq(tickets.releaseProceeds(id), expected, "wrong proceeds");
+    }
+
+    function claimKeptShare(uint256 actorSeed, uint256 eventSeed) external counted {
+        uint256 id = _event(eventSeed);
+        address account = _actor(actorSeed);
+        uint256 expected = tickets.keptShares(id, account);
+        if (!tickets.eventInfo(id).cancelled || expected == 0) return;
+        vm.prank(account);
+        assertEq(tickets.claimKeptShare(id), expected, "wrong kept share");
     }
 
     function withdraw(uint256 actorSeed) external counted {
@@ -115,6 +124,12 @@ contract Handler is Test {
         sum = tickets.credits(organiser);
         for (uint256 i = 0; i < actors.length; i++) {
             sum += tickets.credits(actors[i]);
+        }
+    }
+
+    function keptSharesOfEveryone(uint256 id) external view returns (uint256 sum) {
+        for (uint256 i = 0; i < actors.length; i++) {
+            sum += tickets.keptShares(id, actors[i]);
         }
     }
 
@@ -157,13 +172,14 @@ contract BlockFestTicketsInvariantTest is Test {
         assertEq(tickets.totalCredits(), handler.creditsOfEveryone());
     }
 
-    /// Every event can pay back all of its live, unused tickets in full until it settles.
+    /// Until it settles, an event holds exactly what its buyers get back if it is cancelled.
     function invariant_EscrowCoversLiveTickets() public view {
         for (uint256 id = 1; id <= 2; id++) {
             BlockFestTickets.Ledger memory ledger = tickets.ledgerInfo(id);
-            assertGe(ledger.escrow, ledger.liability);
             bool settled = !tickets.eventInfo(id).cancelled && block.timestamp >= tickets.settlementTime(id);
-            if (!settled) assertEq(ledger.liability, _unusedValue(id));
+            if (settled) continue;
+            assertEq(ledger.liability, _liveValue(id));
+            assertEq(ledger.escrow, ledger.liability + handler.keptSharesOfEveryone(id));
         }
     }
 
@@ -178,11 +194,11 @@ contract BlockFestTicketsInvariantTest is Test {
         assertEq(sold, tickets.totalSupply());
     }
 
-    function _unusedValue(uint256 id) private view returns (uint256 sum) {
+    function _liveValue(uint256 id) private view returns (uint256 sum) {
         uint256 supply = tickets.totalSupply();
         for (uint256 i = 0; i < supply; i++) {
             BlockFestTickets.Ticket memory ticket = tickets.ticketInfo(tickets.tokenByIndex(i));
-            if (ticket.eventId == id && !ticket.used) sum += ticket.paid;
+            if (ticket.eventId == id) sum += ticket.paid;
         }
     }
 

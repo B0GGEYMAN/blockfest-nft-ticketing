@@ -1,0 +1,44 @@
+name: one-off checks
+on:
+  push:
+    branches: ["tmp/**"]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: contracts } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: make install
+      - run: forge build --sizes
+      - run: forge test -vv
+      - run: git ls-remote https://github.com/foundry-rs/foundry-toolchain refs/tags/v1 'refs/tags/v1.*' | tail -5
+        if: always()
+  npm:
+    runs-on: ubuntu-latest
+    strategy: { matrix: { part: [backend, frontend] } }
+    defaults: { run: { working-directory: "${{ matrix.part }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+      - run: npm audit || true
+      - run: npm outdated || true
+      - run: |
+          sha256sum package-lock.json; echo LOCKSTART; gzip -9c package-lock.json | base64 -w 180; echo LOCKEND
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q uv pip-audit
+      - run: |
+          for f in audit/*.txt; do n=/tmp/$(basename $f); echo "=== $f"; uv pip compile -q --python-version 3.12 $f -o $n || continue; grep -E '^(torch|torchvision|keras|tensorflow|flask|werkzeug|joblib|scikit-learn|mediapipe|opencv|ultralytics|effdet|timm|pillow|paho|requests|jinja2|numpy)' $n; pip-audit --no-deps --disable-pip -r $n 2>&1 | tail -25; done
+      - run: |
+          for py in 3.10 3.11; do echo "keras on $py"; printf 'keras>=3.12.3,!=3.13.*,!=3.14.*\ntensorflow\nmediapipe\n' > /tmp/k.txt; uv pip compile -q --python-version $py /tmp/k.txt | grep -E '^(keras|tensorflow|mediapipe|numpy)=' || echo "does not resolve"; done
+      - run: |
+          for v in lite full heavy; do for r in latest 1; do curl -sSfL -o m.task "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_$v/float16/$r/pose_landmarker_$v.task" && echo "$v $r $(sha256sum m.task | cut -d' ' -f1) $(stat -c %s m.task)" || echo "$v $r missing"; done; done

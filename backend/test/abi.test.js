@@ -30,6 +30,7 @@ for (const [, kind, name, inputs] of source.matchAll(/\b(event|error) (\w+)\(([^
 for (const [, type, name] of source.matchAll(/^    (\w+) public (?:constant )?(\w+)/gm)) declared.add(`function ${name}() view returns (${type})`);
 declared.add('function credits(address account) view returns (uint256)');
 declared.add('function purchases(uint256 eventId, address buyer) view returns (uint256)');
+declared.add('function keptShares(uint256 eventId, address account) view returns (uint256)');
 declared.add('function isScanner(uint256 eventId, address account) view returns (bool)');
 
 const inherited = /^(function (hasRole|grantRole|paused|ownerOf|balanceOf|tokenOfOwnerByIndex)|error (EnforcedPause|AccessControlUnauthorizedAccount|ERC721NonexistentToken))\(/;

@@ -32,13 +32,13 @@ contract ReentrantBuyer is IERC721Receiver {
     }
 
     function refundAndWithdraw(uint256 tokenId) external {
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
         tickets.withdraw(payable(address(this)));
     }
 
     function onERC721Received(address, address, uint256 tokenId, bytes calldata) external returns (bytes4) {
         if (attack == Attack.OnMint) {
-            try tickets.refundTicket(tokenId) {}
+            try tickets.refundTicket(tokenId, 0) {}
             catch (bytes memory reason) {
                 blocked = bytes4(reason) == ReentrancyGuard.ReentrancyGuardReentrantCall.selector;
             }
@@ -169,7 +169,7 @@ contract BlockFestTicketsTest is Fixture {
             _buy(alice);
         }
         vm.prank(alice);
-        tickets.refundTicket(first);
+        tickets.refundTicket(first, 0);
 
         vm.expectRevert(
             abi.encodeWithSelector(BlockFestTickets.WalletLimitReached.selector, eventId, uint256(WALLET_LIMIT))
@@ -188,7 +188,7 @@ contract BlockFestTicketsTest is Fixture {
         tickets.buyTicket{value: 1 ether}(eventId, GENERAL, 1 ether, noProof);
 
         vm.prank(vm.addr(109));
-        tickets.refundTicket(last);
+        tickets.refundTicket(last, 0);
         _buy(alice);
         assertEq(tickets.tierInfo(eventId, GENERAL).sold, 10);
     }
@@ -220,7 +220,7 @@ contract BlockFestTicketsTest is Fixture {
         uint256 id = _create(p);
         vm.startPrank(alice);
         uint256 tokenId = tickets.buyTicket(id, GENERAL, 0, noProof);
-        assertEq(tickets.refundTicket(tokenId), 0);
+        assertEq(tickets.refundTicket(tokenId, 0), 0);
         vm.stopPrank();
     }
 
@@ -317,7 +317,7 @@ contract BlockFestTicketsTest is Fixture {
 
         assertEq(tickets.refundQuote(tokenId), (paid * 90) / 100);
         vm.prank(alice);
-        uint256 amount = tickets.refundTicket(tokenId);
+        uint256 amount = tickets.refundTicket(tokenId, 0);
 
         assertEq(amount, (paid * 90) / 100);
         assertEq(tickets.credits(alice), amount);
@@ -336,10 +336,10 @@ contract BlockFestTicketsTest is Fixture {
 
         vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.NotTicketHolder.selector, tokenId, alice));
         vm.prank(alice);
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
 
         vm.prank(bob);
-        uint256 amount = tickets.refundTicket(tokenId);
+        uint256 amount = tickets.refundTicket(tokenId, 0);
         assertEq(tickets.credits(bob), amount);
         assertEq(tickets.credits(alice), 0);
     }
@@ -350,15 +350,15 @@ contract BlockFestTicketsTest is Fixture {
         tickets.setApprovalForAll(bob, true);
         vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.NotTicketHolder.selector, tokenId, bob));
         vm.prank(bob);
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
     }
 
     function test_RevertWhen_RefundedTwice() public {
         uint256 tokenId = _buy(alice);
         vm.startPrank(alice);
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
         vm.expectRevert(abi.encodeWithSignature("ERC721NonexistentToken(uint256)", tokenId));
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
         vm.stopPrank();
     }
 
@@ -368,7 +368,19 @@ contract BlockFestTicketsTest is Fixture {
         assertEq(tickets.refundQuote(tokenId), 0);
         vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.RefundWindowClosed.selector, tokenId));
         vm.prank(alice);
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
+    }
+
+    function test_RevertWhen_RefundDropsBelowMin() public {
+        uint256 tokenId = _buy(alice);
+        uint256 shown = tickets.refundQuote(tokenId);
+        vm.warp(START - 14 days + 1);
+        uint256 current = tickets.refundQuote(tokenId);
+        vm.startPrank(alice);
+        vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.RefundBelowMin.selector, current, shown));
+        tickets.refundTicket(tokenId, shown);
+        assertEq(tickets.refundTicket(tokenId, current), current);
+        vm.stopPrank();
     }
 
     function test_CancellationRefundsInFullEvenAfterTheCutoff() public {
@@ -379,7 +391,7 @@ contract BlockFestTicketsTest is Fixture {
         tickets.cancelEvent(eventId);
         vm.warp(START + 365 days);
         vm.prank(alice);
-        assertEq(tickets.refundTicket(tokenId), paid);
+        assertEq(tickets.refundTicket(tokenId, 0), paid);
     }
 
     function test_CancelledEventIsClosedForSale() public {
@@ -412,7 +424,7 @@ contract BlockFestTicketsTest is Fixture {
         for (uint256 id = 1; id <= count; id++) {
             uint256 paid = _paid(id);
             vm.prank(vm.addr(99 + id));
-            assertLe(tickets.refundTicket(id), paid);
+            assertLe(tickets.refundTicket(id, 0), paid);
             assertGe(_escrow(), _liability());
         }
         assertEq(_liability(), 0);
@@ -443,22 +455,35 @@ contract BlockFestTicketsTest is Fixture {
         assertEq(address(tickets).balance, 0);
     }
 
-    function test_CancelledEventReleasesOnlyWhatIsNotOwed() public {
+    /// @dev Otherwise an organiser could announce a cancellation, keep up to 70% of the early returns and cancel.
+    function test_CancelledEventPaysEverybodyBackAndTheOrganiserNothing() public {
         uint256 kept = _buy(alice);
         uint256 returned = _buy(bob);
-        uint256 returnedPaid = _paid(returned);
-        vm.prank(bob);
-        uint256 refund = tickets.refundTicket(returned);
+        uint256 alicePaid = _paid(kept);
+        uint256 bobPaid = _paid(returned);
+        vm.startPrank(bob);
+        tickets.refundTicket(returned, 0);
+        vm.expectRevert(BlockFestTickets.NothingToWithdraw.selector);
+        tickets.claimKeptShare(eventId);
+        vm.stopPrank();
 
         vm.startPrank(organiser);
         tickets.cancelEvent(eventId);
-        assertEq(tickets.releaseProceeds(eventId), returnedPaid - refund);
+        vm.warp(tickets.settlementTime(eventId));
+        vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.EventIsCancelled.selector, eventId));
+        tickets.releaseProceeds(eventId);
         vm.stopPrank();
 
-        uint256 paid = _paid(kept);
-        assertEq(_escrow(), paid);
+        vm.startPrank(bob);
+        tickets.claimKeptShare(eventId);
+        assertEq(tickets.credits(bob), bobPaid);
+        vm.expectRevert(BlockFestTickets.NothingToWithdraw.selector);
+        tickets.claimKeptShare(eventId);
+        vm.stopPrank();
+
         vm.prank(alice);
-        assertEq(tickets.refundTicket(kept), paid);
+        assertEq(tickets.refundTicket(kept, alicePaid), alicePaid);
+        assertEq(_escrow(), 0);
     }
 
     function test_RevertWhen_StrangerReleasesProceeds() public {
@@ -476,7 +501,7 @@ contract BlockFestTicketsTest is Fixture {
     function test_RejectedWithdrawalKeepsTheCredit() public {
         uint256 tokenId = _buy(alice);
         vm.startPrank(alice);
-        uint256 amount = tickets.refundTicket(tokenId);
+        uint256 amount = tickets.refundTicket(tokenId, 0);
 
         // The ticket contract has no receive function, so it stands in for any wallet that rejects ether.
         vm.expectRevert(BlockFestTickets.EtherTransferFailed.selector);
@@ -497,24 +522,48 @@ contract BlockFestTicketsTest is Fixture {
         vm.prank(scanner);
         tickets.checkIn(tokenId, alice);
         assertTrue(tickets.ticketInfo(tokenId).used);
-        assertEq(_liability(), 0);
+        assertEq(_liability(), _paid(tokenId));
 
         vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.TicketAlreadyUsed.selector, tokenId));
         vm.prank(scanner);
         tickets.checkIn(tokenId, alice);
     }
 
-    function test_RevertWhen_UsedTicketIsRefundedAfterCancellation() public {
+    /// @dev The organiser checks every guest in without them, cancels and tries to collect.
+    function test_CheckInsNeverPayTheOrganiserOfACancelledEvent() public {
+        uint256 tokenId = _buy(alice);
+        uint256 paid = _paid(tokenId);
+        vm.warp(START - 12 hours);
+        vm.startPrank(organiser);
+        tickets.checkIn(tokenId, alice);
+        tickets.cancelEvent(eventId);
+        vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.EventIsCancelled.selector, eventId));
+        tickets.releaseProceeds(eventId);
+        vm.stopPrank();
+
+        assertEq(tickets.refundQuote(tokenId), paid);
+        vm.prank(alice);
+        assertEq(tickets.refundTicket(tokenId, paid), paid);
+    }
+
+    function test_RevertWhen_UsedTicketIsRefundedOrTransferred() public {
         uint256 tokenId = _buy(alice);
         vm.warp(START);
         vm.prank(scanner);
         tickets.checkIn(tokenId, alice);
-        vm.prank(organiser);
-        tickets.cancelEvent(eventId);
+
+        bytes memory used = abi.encodeWithSelector(BlockFestTickets.TicketAlreadyUsed.selector, tokenId);
         assertEq(tickets.refundQuote(tokenId), 0);
-        vm.expectRevert(abi.encodeWithSelector(BlockFestTickets.TicketAlreadyUsed.selector, tokenId));
-        vm.prank(alice);
-        tickets.refundTicket(tokenId);
+        vm.startPrank(alice);
+        vm.expectRevert(used);
+        tickets.refundTicket(tokenId, 0);
+        vm.expectRevert(used);
+        tickets.transferFrom(alice, bob, tokenId);
+
+        vm.warp(uint256(END) + 1); // now it is only a souvenir
+        tickets.transferFrom(alice, bob, tokenId);
+        vm.stopPrank();
+        assertEq(tickets.ownerOf(tokenId), bob);
     }
 
     function test_RevertWhen_TicketMovedBeforeCheckIn() public {
@@ -568,7 +617,7 @@ contract BlockFestTicketsTest is Fixture {
         tickets.buyTicket{value: 1 ether}(eventId, GENERAL, 1 ether, noProof);
 
         vm.startPrank(alice);
-        tickets.refundTicket(tokenId);
+        tickets.refundTicket(tokenId, 0);
         tickets.withdraw(payable(alice));
         vm.stopPrank();
     }
