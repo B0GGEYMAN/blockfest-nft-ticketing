@@ -25,8 +25,11 @@ export const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-export const formatDateTime = (seconds) => dateTime.format(seconds * 1000);
-export const formatDay = (seconds) => day.format(seconds * 1000);
+// Start times come from the chain as any uint64, but JavaScript dates end in the year 275760.
+const LAST_DATE = 8.64e12;
+const format = (formatter, seconds) => (seconds > LAST_DATE ? 'far in the future' : formatter.format(seconds * 1000));
+export const formatDateTime = (seconds) => format(dateTime, seconds);
+export const formatDay = (seconds) => format(day, seconds);
 
 export function timeUntil(seconds) {
   const left = seconds - nowSeconds();
