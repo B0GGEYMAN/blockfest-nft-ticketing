@@ -192,12 +192,12 @@ function Money({ event, onChange }) {
       {escrow !== null && (
         <p>
           <strong>{formatPayout(escrow)}</strong> is held for this event.{' '}
-          {event.cancelled ? 'All of it belongs to its buyers, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settles)}.`}
+          {event.cancelled ? 'It goes back to ticket holders, because the event was cancelled.' : !settled && `You can collect it from ${formatDateTime(settles)}.`}
         </p>
       )}
       {escrow > 0n && settled && !event.cancelled && <ActionButton stage={stage} onClick={() => act('releaseProceeds', 'Collected. Withdraw it on the My tickets page.')}>Collect {formatPayout(escrow)}</ActionButton>}
       {!event.cancelled && !settled && (
-        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Every buyer gets the full price back and you are paid nothing. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
+        <ConfirmButton stage={stage} question={`Cancel ${event.name}? Ticket holders get the original price back and you are paid nothing. This cannot be undone.`} confirm="Cancel event" keep="Keep event" onConfirm={() => act('cancelEvent', 'Event cancelled.')}>
           Cancel event
         </ConfirmButton>
       )}

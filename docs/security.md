@@ -44,11 +44,13 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 
 ## Trust and known limits
 
-- **An organiser who does not show up** is still paid if the admin does nothing for 3 days after the event. Until then the admin can cancel it, which gives every buyer the full price back. Give `ORGANISER_ROLE` only to people you trust.
-- **Organisers and scanners** can check in a ticket without the guest being there. That guest is refused at the door and cannot pass the ticket on, but still gets the full price back if the event is cancelled.
+- **An organiser who does not show up** is still paid if the admin does nothing for 3 days after the event. Until then the admin can cancel it, which gives ticket holders the original price back. Give `ORGANISER_ROLE` only to people you trust.
+- **Organisers and scanners** can check in a ticket without the guest being there. That guest is refused at the door and cannot pass the ticket on, but still gets the original price back if the event is cancelled.
 - **Organisers can push up their own price** by buying their own tickets. The money returns to them with the proceeds, so it costs them only network fees. The highest price is fixed when the event is created, and buyers see the price before they pay.
-- **The admin** can cancel any unsettled event, pause sales and appoint organisers, but cannot take funds. Somebody who steals the admin key can therefore cancel every running event: buyers get their money back, and the organisers get nothing. Use a multisig for anything beyond a demo.
+- **The admin** can cancel any unsettled event, pause sales and appoint organisers, but cannot take funds. Somebody who steals the admin key can therefore cancel every event until 3 days after its end: ticket holders get the original price back, and the organisers get nothing. Use a multisig for anything beyond a demo.
 - **An older deployment keeps its old rules.** A contract cannot be changed after it is deployed, and this site does not work with the earlier version. Deploy again to get these rules.
+- **A resale is at the buyer's own risk.** Every refund, also after a cancellation, is based on the ticket's original price. Somebody who paid more in a resale does not get the difference back.
+- **A stolen organiser key** can cancel each of that organiser's events until 3 days after its end, which wipes out the income of an event that took place as planned. After those 3 days it can collect the proceeds instead. Nobody can undo either, so keep the key in a hardware wallet, and collect and withdraw as soon as the 3 days are over.
 - **An organiser who loses their wallet** loses access to its events and proceeds; there is no recovery.
 - **An organiser can fill the event list** with new events. Older ones stay reachable with "Show older events", organisers always find their own on the Organise page, and the admin can revoke `ORGANISER_ROLE`, which stops new events.
 - **Wallet limits** can be bypassed with several wallets.

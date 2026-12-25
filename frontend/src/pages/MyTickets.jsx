@@ -53,7 +53,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
         <div className={`stub ${tier.key}`}>
           <strong>{tier.label}</strong>
           <span>Ticket {tokenId}</span>
-          <span>Paid {formatEth(ticket.paid)}</span>
+          <span>Original price {formatEth(ticket.paid)}</span>
         </div>
       </div>
       <div className="ticket-actions">
@@ -63,7 +63,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
         {canRefund && (
           <ConfirmButton
             stage={stage}
-            question={`Return ticket ${tokenId} for ${formatPayout(ticket.refund)}? The ticket is destroyed and cannot be restored.${event.cancelled ? '' : ' Not cancelled on chain. If it is cancelled, you get 100%.'}`}
+            question={`Return ticket ${tokenId} for ${formatPayout(ticket.refund)}? The ticket is destroyed and cannot be restored.${event.cancelled ? '' : ` Not cancelled on chain. If it is cancelled, you get the ticket's full original price, ${formatPayout(ticket.paid)}.`}`}
             confirm="Return ticket"
             keep="Keep ticket"
             disabled={!rightNetwork}

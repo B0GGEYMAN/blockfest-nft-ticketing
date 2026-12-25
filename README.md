@@ -10,7 +10,7 @@ Event tickets as ERC-721 tokens on the Sepolia testnet. Prices follow demand, VI
 
 - **Dynamic pricing.** Each ticket's price is a pure function of seats sold and time left, between a floor and a cap. Buyers set a maximum price, and any excess ETH comes back in the same transaction.
 - **VIP verification.** The organiser publishes a Merkle root. A proof is bound to the chain, contract, event and wallet.
-- **Funded refunds.** 90%, 60% or 30% of the price paid, depending on timing. If the event is cancelled, everybody gets 100%, including guests who were checked in and people who had returned a ticket for less. Organisers are paid 3 days after the event ends, and nothing for a cancelled event.
+- **Funded refunds.** 90%, 60% or 30% of the ticket's original price, depending on timing. If the event is cancelled, whoever holds a ticket gets 100% of its original price, checked in or not, and people who had returned one for less can claim the rest. After a resale that is the price of the first sale, not what the holder paid. Organisers are paid 3 days after the event ends, and nothing for a cancelled event.
 - **One-time door codes.** The holder signs a nonce that lasts 60 seconds. Staff open the door for one event, and the server checks the event, signature, ownership and ticket status before it records the check-in on chain.
 - **Organiser tools.** Create events, publish VIP lists, authorise door staff, cancel and collect proceeds.
 - **Demo mode.** The app runs without a wallet or contract on made-up data, labelled as a demo on every page.

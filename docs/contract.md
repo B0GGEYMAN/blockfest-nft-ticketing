@@ -19,7 +19,7 @@ Revoking `ORGANISER_ROLE` stops new events. It does not take existing events awa
 | `createEvent(params)` | Organiser role | Creates an event with fixed dates, prices and metadata |
 | `setVipRoot(eventId, root)` | Event organiser | Publishes the VIP list; zero closes VIP sales |
 | `setScanner(eventId, scanner, allowed)` | Event organiser | Authorises or removes a scanner |
-| `cancelEvent(eventId)` | Event organiser or admin | Ends sales and makes every ticket, used or not, fully refundable |
+| `cancelEvent(eventId)` | Event organiser or admin | Ends sales and makes every ticket, used or not, refundable at its original price |
 | `releaseProceeds(eventId)` | Event organiser | Credits proceeds once the event has settled. Refused for a cancelled event |
 | `buyTicket(eventId, tier, maxPrice, proof)` | Anyone | Buys one ticket and returns excess ETH |
 | `refundTicket(tokenId, minAmount)` | Ticket holder | Burns the ticket and credits the refund. Reverts if that is less than `minAmount` |
@@ -83,7 +83,7 @@ VIP and general purchases count towards the same per-wallet limit. Tickets alrea
 - The refund goes to whoever holds the ticket when it is returned. After a resale, that is the new holder, and the amount is still based on the original sale price. Approved operators cannot refund a ticket.
 - The refund can drop between reading `refundQuote` and mining. `minAmount` is the least the holder accepts.
 - The kept share (10%, 40% or 70%) stays in the event's escrow. After a normal event it is part of the organiser's proceeds.
-- After a cancellation, every ticket is refundable in full with no deadline, including used ones. Whoever returned a ticket earlier gets the kept share back with `claimKeptShare`. The organiser gets nothing.
+- After a cancellation, every ticket is refundable at 100% of its original price with no deadline, including used ones. Whoever returned a ticket earlier gets the kept share back with `claimKeptShare`. The organiser gets nothing.
 - Without a cancellation, a used ticket is not refundable.
 - A used ticket cannot be transferred until the event ends, so it cannot be sold to somebody who takes it for a valid one.
 - Refunds and proceeds become credits. `withdraw` sends them, to another address if the caller prefers.

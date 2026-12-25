@@ -28,7 +28,7 @@ export function saleBlock(event, tier) {
   return null;
 }
 
-/** Whether a ticket bought now can no longer be returned. A cancellation still pays it back in full. */
+/** Whether a ticket bought now can no longer be returned. A cancellation still pays back its original price. */
 export const refundsClosed = (event) => refundBps(BigInt(event.startTime), BigInt(nowSeconds())) === 0n;
 
 // Room for the price to move before the purchase is mined. The contract returns what is not used.

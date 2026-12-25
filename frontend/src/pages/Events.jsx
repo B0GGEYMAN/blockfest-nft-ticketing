@@ -24,7 +24,7 @@ function EventTicket({ event }) {
         <h3><a href={`#/event/${event.id}`}>{event.name}</a></h3>
         <p>{formatDateTime(event.startTime)}</p>
         {metadata?.venue && <p>{metadata.venue}</p>}
-        <p className="when">{event.cancelled ? 'Cancelled. Ticket holders can collect a full refund.' : `Starts ${timeUntil(event.startTime)}`}</p>
+        <p className="when">{event.cancelled ? 'Cancelled. Ticket holders can collect the original price.' : `Starts ${timeUntil(event.startTime)}`}</p>
       </div>
       <dl className="stub">
         {offers.map(({ key, label, block, price, left }) => (

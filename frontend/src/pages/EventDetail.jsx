@@ -111,7 +111,7 @@ export default function EventDetail({ param }) {
         )}
         {event.cancelled && (
           <>
-            <Notice kind="warning">This event was cancelled. If you hold a ticket, <a href="#/tickets">collect a full refund</a>.</Notice>
+            <Notice kind="warning">This event was cancelled. If you hold a ticket, <a href="#/tickets">collect its original price</a>.</Notice>
             {claimed && <Notice kind="success">{formatPayout(claimed)} claimed. <a href="#/tickets">Withdraw it on the My tickets page</a>.</Notice>}
             <KeptShares eventId={event.id} onClaimed={setClaimed} />
           </>
@@ -122,9 +122,9 @@ export default function EventDetail({ param }) {
         <div className="columns">
           <section>
             <h2>If you change your mind</h2>
-            <p>Refunds are a share of the price you paid, not of the current price. Whoever holds the ticket gets the refund.</p>
+            <p>A refund is a share of the ticket's original price: what its first buyer paid here, not the current price and not the price of a resale. Whoever holds the ticket gets the refund.</p>
             <RefundTimeline event={event} />
-            <p>If the event is cancelled, buyers get 100% of what they paid. Anybody who returned a ticket earlier can then claim the rest. Otherwise the organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
+            <p>If the event is cancelled, whoever holds a ticket gets 100% of its original price. Anybody who returned a ticket earlier can then claim the rest of that price. Otherwise the organiser is paid no sooner than {Number(SETTLEMENT_DELAY) / DAY} days after the event ends.</p>
           </section>
           {sample.supply > 1n && !event.cancelled && (
             <section>
