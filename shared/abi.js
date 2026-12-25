@@ -14,7 +14,8 @@ export const BLOCKFEST_ABI = [
 
   // Ticket holders
   'function buyTicket(uint256 eventId, uint8 tier, uint256 maxPrice, bytes32[] proof) payable returns (uint256 tokenId)',
-  'function refundTicket(uint256 tokenId) returns (uint256 amount)',
+  'function refundTicket(uint256 tokenId, uint256 minAmount) returns (uint256 amount)',
+  'function claimKeptShare(uint256 eventId) returns (uint256 amount)',
   'function withdraw(address to) returns (uint256 amount)',
 
   // Door
@@ -40,6 +41,7 @@ export const BLOCKFEST_ABI = [
   'function nextTokenId() view returns (uint256)',
   'function totalCredits() view returns (uint256)',
   'function credits(address account) view returns (uint256)',
+  'function keptShares(uint256 eventId, address account) view returns (uint256)',
   'function purchases(uint256 eventId, address buyer) view returns (uint256)',
   'function ORGANISER_ROLE() view returns (bytes32)',
   'function MAX_EVENT_DURATION() view returns (uint256)',
@@ -64,6 +66,7 @@ export const BLOCKFEST_ABI = [
   'event TicketPurchased(uint256 indexed eventId, uint256 indexed tokenId, address indexed buyer, uint8 tier, uint256 price)',
   'event TicketRefunded(uint256 indexed eventId, uint256 indexed tokenId, address indexed holder, uint256 amount)',
   'event TicketCheckedIn(uint256 indexed eventId, uint256 indexed tokenId, address indexed holder, address scanner)',
+  'event KeptShareReturned(uint256 indexed eventId, address indexed account, uint256 amount)',
   'event ProceedsReleased(uint256 indexed eventId, address indexed organiser, uint256 amount)',
   'event Withdrawal(address indexed account, address indexed to, uint256 amount)',
 
@@ -85,6 +88,7 @@ export const BLOCKFEST_ABI = [
   'error InsufficientPayment(uint256 price, uint256 sent)',
   'error TicketAlreadyUsed(uint256 tokenId)',
   'error RefundWindowClosed(uint256 tokenId)',
+  'error RefundBelowMin(uint256 amount, uint256 minAmount)',
   'error CheckInClosed(uint256 eventId)',
   'error ProceedsLocked(uint256 eventId, uint256 availableAt)',
   'error NothingToWithdraw()',
