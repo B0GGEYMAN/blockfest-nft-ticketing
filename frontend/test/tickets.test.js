@@ -22,5 +22,6 @@ test('a purchase stops if the price has left the page behind', () => {
 test('a return stops if the refund is less than the buyer agreed to', () => {
   assert.doesNotThrow(() => checkRefund(9n, 9n));
   assert.doesNotThrow(() => checkRefund(10n, 9n), 'a cancelled event pays more');
+  assert.doesNotThrow(() => checkRefund(0n, 9n), 'closed or used: the contract gives the real reason');
   assert.throws(() => checkRefund(6n * 10n ** 15n, 9n * 10n ** 15n), (error) => error instanceof AppError && /0\.006 ETH/.test(error.message));
 });

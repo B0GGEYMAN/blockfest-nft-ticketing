@@ -35,9 +35,12 @@ export function maxPrice(quoted, shown) {
   return withSlippage(quoted < shown ? quoted : shown);
 }
 
-/** Returning a ticket has no minimum on chain, so check that the refund has not dropped since the page loaded. */
+/**
+ * Returning a ticket has no minimum on chain, so check that the refund has not dropped since the page loaded.
+ * Zero means that the ticket cannot be returned at all, and the contract's own error says why.
+ */
 export function checkRefund(current, shown) {
-  if (current < shown) {
+  if (current > 0n && current < shown) {
     throw new AppError(`The refund dropped to ${formatPayout(current)} while this page was open. The ticket was not returned.`);
   }
 }
