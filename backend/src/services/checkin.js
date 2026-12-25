@@ -27,6 +27,10 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
     return { ...ticket, eventName: event.name };
   }
 
+  /** Never fails: the outcome on chain is what counts, and a lock left behind expires by itself. */
+  const unlock = (tokenId) =>
+    store.take('lock', tokenId).catch((error) => log.error('lock not removed', { tokenId, error: error.message }));
+
   return {
     async challenge(body) {
       const tokenId = valid.id(body?.tokenId, 'tokenId');
@@ -71,12 +75,12 @@ export function createCheckInService({ store, chain, randomHex, now, doorCodeTtl
       try {
         result = await chain.checkIn(tokenId, holder);
       } catch (error) {
-        await store.take('lock', tokenId);
+        await unlock(tokenId);
         log.error('check-in transaction failed', { tokenId, error: error.shortMessage ?? error.message });
         throw new HttpError(502, 'chain_rejected', 'The check-in did not go through on chain. Ask for a fresh code and try again.');
       }
       // An unconfirmed transaction keeps the lock, so the ticket cannot be admitted twice meanwhile.
-      if (result.confirmed) await store.take('lock', tokenId);
+      if (result.confirmed) await unlock(tokenId);
 
       return {
         status: result.confirmed ? 'admitted' : 'pending',
