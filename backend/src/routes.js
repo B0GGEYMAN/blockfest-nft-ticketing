@@ -39,6 +39,10 @@ export function toErrorResponse(error, log) {
   if (error?.type === 'entity.parse.failed' || error?.type === 'entity.too.large') {
     return { status: error.status, body: { error: { code: 'invalid_body', message: 'The request body is not valid JSON or is too large.' } } };
   }
+  // Express and its body parser mark other unreadable requests, such as a badly encoded path, with a 4xx status.
+  if (error?.status >= 400 && error.status < 500) {
+    return { status: error.status, body: { error: { code: 'invalid_request', message: 'The server could not read this request.' } } };
+  }
   log.error('unexpected error', { error: error?.shortMessage ?? error?.message ?? String(error) });
   return { status: 500, body: { error: { code: 'internal', message: 'Something went wrong on the server. Try again.' } } };
 }

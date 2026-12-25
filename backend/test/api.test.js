@@ -164,3 +164,13 @@ test('unexpected errors do not leak details', () => {
   assert.equal(status, 500);
   assert.ok(!JSON.stringify(body).includes('secret-key'));
 });
+
+test('errors that blame the request keep their status', () => {
+  // Express reports a badly encoded path such as /api/events/%E0%A4%A like this.
+  const badPath = Object.assign(new URIError("Failed to decode param '%E0%A4%A'"), { status: 400 });
+  assert.equal(toErrorResponse(badPath, log).status, 400);
+  const badCharset = Object.assign(new Error('unsupported charset'), { status: 415, type: 'charset.unsupported' });
+  assert.equal(toErrorResponse(badCharset, log).status, 415);
+  const upstream = Object.assign(new Error('secret-key'), { status: 503 });
+  assert.equal(toErrorResponse(upstream, log).status, 500);
+});
