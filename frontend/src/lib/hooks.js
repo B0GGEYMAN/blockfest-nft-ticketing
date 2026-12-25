@@ -15,7 +15,8 @@ export function useRoute() {
 }
 
 /**
- * Load data and expose { data, error, loading, reload }. Results of an outdated load are dropped.
+ * Load data and expose { data, error, loading, reload }. Results of an outdated load are dropped, and
+ * a failed reload keeps the data that is already there.
  * `load` must be memoised with useCallback; pass null to load nothing yet.
  */
 export function useLoad(load) {
@@ -30,7 +31,7 @@ export function useLoad(load) {
       const data = await load();
       if (ticket === latest.current) setState({ data, error: null, loading: false });
     } catch (error) {
-      if (ticket === latest.current) setState({ data: null, error: explain(error), loading: false });
+      if (ticket === latest.current) setState((previous) => ({ data: previous.data, error: explain(error), loading: false }));
     }
   }, [load]);
 

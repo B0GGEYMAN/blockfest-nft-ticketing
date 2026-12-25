@@ -1,6 +1,7 @@
 import { TIER } from '../../../shared/abi.js';
 import { ticketPrice } from '../../../shared/pricing.js';
-import { nowSeconds } from './format.js';
+import { AppError } from './errors.js';
+import { formatEth, nowSeconds } from './format.js';
 
 export const TIERS = [
   { key: 'general', id: TIER.GENERAL, label: 'General' },
@@ -21,4 +22,15 @@ export function saleBlock(event, tier) {
   if (event.startTime <= nowSeconds()) return 'Sales closed';
   if (tier.sold >= tier.supply) return 'Sold out';
   return null;
+}
+
+// Room for the price to move before the purchase is mined. The contract returns what is not used.
+const withSlippage = (price) => (price * 103n) / 100n;
+
+/** The most to pay at a fresh quote. Throws if that is no longer the price the buyer saw on the page. */
+export function maxPrice(quoted, shown) {
+  if (quoted > withSlippage(shown)) {
+    throw new AppError(`The price rose to ${formatEth(quoted)} while this page was open. Check the new price and buy again.`);
+  }
+  return withSlippage(quoted);
 }

@@ -5,9 +5,7 @@ import { request, signOut, signedRequest } from './api.js';
 import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
 import { minedReceipt } from './receipt.js';
-
-// Room for the price to move between quoting and mining. The contract returns what is not used.
-const SLIPPAGE_PERCENT = 3n;
+import { maxPrice } from './tickets.js';
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
@@ -118,15 +116,14 @@ export function createLiveClient() {
     },
 
     // ------------------------------------------------------------ tickets
-    async buy({ event, tier: { key, id: tierId }, onStage }) {
+    async buy({ event, tier: { key, id: tierId }, shownPrice, onStage }) {
       let proof = [];
       if (key === 'vip') {
         onStage?.('Checking the VIP list');
         ({ proof } = await signedRequest(await signer(), 'GET', `/api/events/${event.id}/vip-proof`));
       }
-      const price = await reader.quote(event.id, tierId);
-      const maxPrice = (price * (100n + SLIPPAGE_PERCENT)) / 100n;
-      const receipt = await send(onStage, 'buyTicket', event.id, tierId, maxPrice, proof, { value: maxPrice });
+      const limit = maxPrice(await reader.quote(event.id, tierId), shownPrice);
+      const receipt = await send(onStage, 'buyTicket', event.id, tierId, limit, proof, { value: limit });
       const { args } = parsed(receipt, 'TicketPurchased');
       return { tokenId: args.tokenId.toString(), price: args.price };
     },
