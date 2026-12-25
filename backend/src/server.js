@@ -43,6 +43,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  log.error('startup failed', { error: error.message });
+  // The long form of an ethers error contains the RPC URL, which often holds an API key.
+  log.error('startup failed', { error: error.shortMessage ?? error.message });
   process.exit(1);
 });
