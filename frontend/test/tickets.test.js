@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AppError } from '../src/lib/errors.js';
-import { maxPrice } from '../src/lib/tickets.js';
+import { checkRefund, maxPrice } from '../src/lib/tickets.js';
 
 const SHOWN = 20_000_000_000_000_000n; // 0.02 ETH
 
@@ -16,4 +16,10 @@ test('a purchase stops if the price has left the page behind', () => {
   assert.equal(maxPrice(20_600_000_000_000_000n, SHOWN), 21_218_000_000_000_000n);
   assert.throws(() => maxPrice(20_600_000_000_000_001n, SHOWN), (error) => error instanceof AppError && /0\.02061 ETH/.test(error.message));
   assert.equal(maxPrice(10n ** 16n, SHOWN), 10_300_000_000_000_000n, 'a lower price is always fine');
+});
+
+test('a return stops if the refund is less than the buyer agreed to', () => {
+  assert.doesNotThrow(() => checkRefund(9n, 9n));
+  assert.doesNotThrow(() => checkRefund(10n, 9n), 'a cancelled event pays more');
+  assert.throws(() => checkRefund(6n * 10n ** 15n, 9n * 10n ** 15n), (error) => error instanceof AppError && /0\.006 ETH/.test(error.message));
 });

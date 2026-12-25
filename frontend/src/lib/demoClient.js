@@ -98,11 +98,13 @@ export function createDemoClient() {
       return tickets.map((ticket) => ({ ...ticket, event: structuredClone(find(ticket.eventId)), refund: refundable(ticket) }));
     },
     credits: async () => credit,
-    async refund(tokenId, onStage) {
+    async refund({ tokenId }, onStage) {
       await stage(onStage);
       const [ticket] = tickets.splice(tickets.findIndex((t) => t.tokenId === tokenId), 1);
-      credit += refundable(ticket);
+      const amount = refundable(ticket);
+      credit += amount;
       find(ticket.eventId).tiers[tierById(ticket.tierId).key].sold -= 1n;
+      return amount;
     },
     async withdraw(_account, onStage) {
       await stage(onStage);

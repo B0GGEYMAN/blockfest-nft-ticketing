@@ -5,7 +5,7 @@ import { request, signOut, signedRequest } from './api.js';
 import { config, networkName } from './config.js';
 import { AppError } from './errors.js';
 import { minedReceipt } from './receipt.js';
-import { maxPrice } from './tickets.js';
+import { checkRefund, maxPrice } from './tickets.js';
 
 /** Everything the pages do, against the real contract and backend. demoClient.js has the same shape. */
 export function createLiveClient() {
@@ -141,7 +141,12 @@ export function createLiveClient() {
       );
     },
     credits: (account) => reader.credits(account),
-    refund: (tokenId, onStage) => send(onStage, 'refundTicket', tokenId),
+    /** Return a ticket from `myTickets`. Resolves to the amount credited. */
+    async refund({ tokenId, refund }, onStage) {
+      checkRefund(await reader.refundQuote(tokenId), refund);
+      const receipt = await send(onStage, 'refundTicket', tokenId);
+      return parsed(receipt, 'TicketRefunded').args.amount;
+    },
     withdraw: (account, onStage) => send(onStage, 'withdraw', account),
 
     // ------------------------------------------------------------ door

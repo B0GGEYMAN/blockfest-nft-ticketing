@@ -18,7 +18,7 @@ function status({ event, used }, now) {
   return `Door codes open ${formatDateTime(event.startTime - Number(CHECK_IN_LEAD))}`;
 }
 
-function OwnedTicket({ ticket, onRefunded }) {
+function OwnedTicket({ ticket, onRefunded, reload }) {
   const { client, rightNetwork } = useWallet();
   const { stage, error, run } = useAction();
   const [showCode, setShowCode] = useState(false);
@@ -28,7 +28,15 @@ function OwnedTicket({ ticket, onRefunded }) {
   const state = status(ticket, now);
   const canRefund = event.cancelled ? !ticket.used : ticket.refund > 0n;
 
-  const refund = () => run((onStage) => client.refund(tokenId, onStage).then(() => onRefunded(ticket)));
+  const refund = () =>
+    run(async (onStage) => {
+      try {
+        await onRefunded(ticket, await client.refund(ticket, onStage));
+      } catch (error) {
+        await reload(); // the refund shown on the page may be out of date
+        throw error;
+      }
+    });
 
   return (
     <li>
@@ -93,8 +101,8 @@ export default function MyTickets() {
   );
   const { data, error, loading, reload } = useLoad(load);
 
-  const refunded = useCallback((ticket) => {
-    setMessage(`Ticket ${ticket.tokenId} returned. ${formatPayout(ticket.refund)} is ready to withdraw.`);
+  const refunded = useCallback((ticket, amount) => {
+    setMessage(`Ticket ${ticket.tokenId} returned. ${formatPayout(amount)} is ready to withdraw.`);
     return reload();
   }, [reload]);
   const withdrawn = useCallback(() => {
@@ -116,7 +124,7 @@ export default function MyTickets() {
         </EmptyState>
       )}
       {data?.tickets.length > 0 && (
-        <ul className="tickets">{data.tickets.map((ticket) => <OwnedTicket key={ticket.tokenId} ticket={ticket} onRefunded={refunded} />)}</ul>
+        <ul className="tickets">{data.tickets.map((ticket) => <OwnedTicket key={ticket.tokenId} ticket={ticket} onRefunded={refunded} reload={reload} />)}</ul>
       )}
     </section>
   );
