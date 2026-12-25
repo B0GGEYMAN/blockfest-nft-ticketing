@@ -17,6 +17,9 @@ export function createEventService({ store, chain, ipfs, now }) {
   const vipTree = (eventId, addresses) =>
     buildVipTree(addresses, { hashLeaf: (address) => chain.vipLeaf(eventId, address), hashPair: chain.hashPair });
 
+  /** The stored list whose root is on chain, if any. A newer upload may still wait for its transaction. */
+  const publishedList = (stored, event) => [stored, stored?.published].find((list) => list?.root === event.vipRoot);
+
   return {
     async list() {
       return { events: await store.listEvents() };
@@ -57,20 +60,25 @@ export function createEventService({ store, chain, ipfs, now }) {
     /** Store the list and return the root the organiser must publish with setVipRoot. */
     async putVipList(rawId, body, session) {
       const addresses = valid.addressList(body?.addresses);
-      const { id } = await ownEvent(rawId, session);
-      const tree = vipTree(id, addresses);
-      await store.putVipList(id, { root: tree.root, addresses });
-      return { root: tree.root, size: tree.size };
+      const { id, event } = await ownEvent(rawId, session);
+      const { root, size } = vipTree(id, addresses);
+      // Buyers need the list that is on chain until the new root replaces it there.
+      const current = publishedList(await store.getVipList(id), event);
+      const published = current ? { root: current.root, addresses: current.addresses } : null;
+      await store.putVipList(id, { root, addresses, published });
+      return { root, size };
     },
 
     /** A signed-in wallet's own proof. Nobody can look up whether someone else is on the list. */
     async vipProof(rawId, session) {
       const id = valid.id(rawId, 'event id');
-      const [list, event] = await Promise.all([store.getVipList(id), chain.readEvent(id)]);
+      const [stored, event] = await Promise.all([store.getVipList(id), chain.readEvent(id)]);
       if (!event) throw new HttpError(404, 'event_not_found', 'There is no such event on chain.');
+      const published = publishedList(stored, event);
+      const list = published ?? stored;
       const proof = list && vipTree(id, list.addresses).proofFor(session.address);
       if (!proof) throw new HttpError(403, 'not_on_list', 'This wallet is not on the VIP list for this event.');
-      if (list.root !== event.vipRoot) {
+      if (!published) {
         throw new HttpError(409, 'list_not_published', 'The organiser has not published this version of the VIP list on chain yet.');
       }
       return { proof };

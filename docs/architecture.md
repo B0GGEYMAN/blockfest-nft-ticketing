@@ -100,7 +100,7 @@ Endpoints marked "yes" need `Authorization: Bearer <token>` from `/api/auth/veri
 | `POST /api/auth/verify` | | Exchange the signature for a 2-hour token |
 | `GET /api/events`, `GET /api/events/:id` | | Event index |
 | `POST /api/events/:id/sync` | yes, organiser of the event | Copy an event from the chain into the index |
-| `PUT /api/events/:id/vip-list` | yes, organiser of the event | Store the list and return its root |
+| `PUT /api/events/:id/vip-list` | yes, organiser of the event | Store the list and return its root. The list already on chain keeps working until the new root is published |
 | `GET /api/events/:id/vip-proof` | yes | The signed-in wallet's own proof |
 | `POST /api/metadata` | yes, `ORGANISER_ROLE` | Validate and pin event metadata |
 | `POST /api/checkin/challenge` | | Nonce for a door code |

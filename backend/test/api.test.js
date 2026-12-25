@@ -72,6 +72,23 @@ test('VIP proofs go only to listed wallets, and only once the root is on chain',
   assert.equal((await proof(BOB)).body.error.code, 'not_on_list');
 });
 
+test('an unpublished new VIP list does not block the published one', async () => {
+  const h = createHarness();
+  const proof = (as) => h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as });
+  const put = async (addresses) => (await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses } })).body.root;
+
+  h.chain.events[1].vipRoot = await put([ALICE, ORGANISER]);
+  // The organiser uploads a list and declines the transaction, twice.
+  await put([BOB]);
+  const latest = await put([BOB, ORGANISER]);
+  assert.equal((await proof(ALICE)).status, 200);
+  assert.equal((await proof(BOB)).body.error.code, 'not_on_list');
+
+  h.chain.events[1].vipRoot = latest;
+  assert.equal((await proof(BOB)).status, 200);
+  assert.equal((await proof(ALICE)).body.error.code, 'not_on_list');
+});
+
 test('metadata is validated and pinned for organisers only', async () => {
   const h = createHarness();
   const pin = (as, body) => h.call('post', '/api/metadata', { as, body });
