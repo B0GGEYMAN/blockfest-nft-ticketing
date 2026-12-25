@@ -12,7 +12,7 @@ const EXAMPLE = { base: parseEth('0.02'), floor: 0n, cap: parseEth('1'), supply:
 
 function EventTicket({ event }) {
   const { client } = useWallet();
-  const metadata = useMetadata(client, event);
+  const metadata = useMetadata(client.listedMetadata, event);
   const offers = TIERS.flatMap(({ key, label }) => {
     const tier = event.tiers[key];
     return tier ? [{ key, label, block: saleBlock(event, tier), price: currentPrice(event, tier), left: tier.supply - tier.sold }] : [];

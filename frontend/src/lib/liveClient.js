@@ -98,7 +98,8 @@ export function createLiveClient() {
     }
   }
 
-  let index; // of the descriptions already loaded by the backend; requested once
+  let index; // the backend's copies of all descriptions; requested once, for the event list
+  const descriptions = new Map(); // single ones for the other pages, by event id
   async function indexedMetadata() {
     if (!config.apiUrl) return new Map();
     const { events } = await request('GET', '/api/events', { timeout: 8_000 }).catch(() => ({ events: [] }));
@@ -154,10 +155,19 @@ export function createLiveClient() {
     },
     /** All events of one organiser, newest first, as { found, missed }. */
     myEvents: async (account) => readAll(await newestId(), async (id) => ((await reader.eventInfo(id)).organiser.toLowerCase() === account ? readEvent(id) : null)),
-    /** An event's venue and description, or null. Separate from the event, because IPFS can take seconds to answer. */
-    async metadata({ id, metadataURI }) {
+    // An event's venue and description, or null. Separate from the event, because IPFS can take seconds to answer.
+    /** For the event list, where one request to the backend covers most events. */
+    async listedMetadata({ id, metadataURI }) {
       index ??= indexedMetadata();
       return (await index).get(id) ?? fetchMetadata(metadataURI);
+    },
+    /** For pages about single events. Many tickets can share one event, so it is asked for once. */
+    metadata({ id, metadataURI }) {
+      if (!descriptions.has(id)) {
+        const copy = config.apiUrl ? request('GET', `/api/events/${id}`, { timeout: 8_000 }).catch(() => null) : Promise.resolve(null);
+        descriptions.set(id, copy.then((event) => event?.metadata ?? fetchMetadata(metadataURI)));
+      }
+      return descriptions.get(id);
     },
     async getEvent(id) {
       try {

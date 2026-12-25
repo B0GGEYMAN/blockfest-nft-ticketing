@@ -25,7 +25,7 @@ function OwnedTicket({ ticket, onRefunded, reload }) {
   const [showCode, setShowCode] = useState(false);
   const now = useNow(30);
   const { event, tokenId } = ticket;
-  const metadata = useMetadata(client, event);
+  const metadata = useMetadata(client.metadata, event);
   const tier = tierById(ticket.tierId);
   const state = status(ticket, now);
   const canRefund = event.cancelled || ticket.refund > 0n;

@@ -50,17 +50,20 @@ export function useLoad(load) {
   return { ...state, reload };
 }
 
-/** Venue and description of an event. Null until they have loaded, which can take seconds, or if there are none. */
-export function useMetadata(client, event) {
+/**
+ * Venue and description of an event. Null until they have loaded, which can take seconds, or if there are none.
+ * `load` is the client's `metadata` or `listedMetadata`.
+ */
+export function useMetadata(load, event) {
   const [metadata, setMetadata] = useState(null);
   useEffect(() => {
     if (!event) return;
     let current = true;
-    client.metadata(event).then((found) => current && found && setMetadata(found));
+    load(event).then((found) => current && found && setMetadata(found));
     return () => {
       current = false;
     };
-  }, [client, event]);
+  }, [load, event]);
   return metadata;
 }
 

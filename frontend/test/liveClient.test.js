@@ -194,7 +194,7 @@ test('a dead IPFS address or a silent server does not hold up the events', { tim
   assert.equal((await client.getEvent('1')).name, 'Event 1');
 });
 
-test('descriptions come from the server, or else from IPFS', async (t) => {
+test('the event list takes its descriptions from one request to the server, or else from IPFS', async (t) => {
   crowdedChain(3, (id) => ({ metadataURI: `ipfs://${id}` }));
   const urls = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
@@ -204,8 +204,24 @@ test('descriptions come from the server, or else from IPFS', async (t) => {
   });
   const fresh = createLiveClient();
   const { events } = await fresh.listEvents();
-  assert.deepEqual(await Promise.all(events.map(fresh.metadata)), [{ venue: 'Hall' }, { venue: 'Garden', description: '' }, { venue: 'Garden', description: '' }]);
+  assert.deepEqual(await Promise.all(events.map(fresh.listedMetadata)), [{ venue: 'Hall' }, { venue: 'Garden', description: '' }, { venue: 'Garden', description: '' }]);
   assert.deepEqual(urls, ['http://api.test/api/events', 'https://gateway.test/2', 'https://gateway.test/1'], 'the server is asked once');
+});
+
+test('other pages ask the server for one description, and only once', async (t) => {
+  crowdedChain(3, (id) => ({ metadataURI: `ipfs://${id}` }));
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(String(url));
+    if (String(url).endsWith('/3')) return Response.json({ id: '3', metadata: { venue: 'Hall' } });
+    return String(url).startsWith('http://api') ? Response.json({ error: {} }, { status: 404 }) : Response.json({ venue: 'Garden' });
+  });
+  const fresh = createLiveClient();
+  const [indexed, other] = [await fresh.getEvent('3'), await fresh.getEvent('2')];
+  // As on My tickets, where many tickets can belong to one event.
+  assert.deepEqual(await Promise.all([indexed, indexed, indexed].map(fresh.metadata)), Array(3).fill({ venue: 'Hall' }));
+  assert.deepEqual(await fresh.metadata(other), { venue: 'Garden', description: '' });
+  assert.deepEqual(urls, ['http://api.test/api/events/3', 'http://api.test/api/events/2', 'https://gateway.test/2']);
 });
 
 test('a scan tells the server which event the door is for', async (t) => {

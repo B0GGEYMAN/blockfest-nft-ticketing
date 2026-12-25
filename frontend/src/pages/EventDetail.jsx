@@ -82,7 +82,7 @@ export default function EventDetail({ param }) {
   const { client } = useWallet();
   const load = useCallback(() => client.getEvent(param), [client, param]);
   const { data: event, error, loading, reload } = useLoad(load);
-  const metadata = useMetadata(client, event);
+  const metadata = useMetadata(client.metadata, event);
   const [claimed, setClaimed] = useState(null);
   useNow(15); // keeps the countdown and the sale status current
 
