@@ -89,6 +89,20 @@ test('an unpublished new VIP list does not block the published one', async () =>
   assert.equal((await proof(ALICE)).body.error.code, 'not_on_list');
 });
 
+test('a VIP list whose transaction is on its way survives the next upload', async () => {
+  const h = createHarness();
+  const proof = async (as) => (await h.call('get', '/api/events/:id/vip-proof', { params: { id: '1' }, as })).status;
+  const put = async (addresses) => (await h.call('put', '/api/events/:id/vip-list', { params: { id: '1' }, as: ORGANISER, body: { addresses } })).body.root;
+
+  h.chain.events[1].vipRoot = await put([ALICE]);
+  const onItsWay = await put([BOB]);
+  await put([ORGANISER]);
+  await put([ORGANISER]); // the same list again, as after a declined transaction
+  assert.equal(await proof(ALICE), 200);
+  h.chain.events[1].vipRoot = onItsWay;
+  assert.equal(await proof(BOB), 200);
+});
+
 test('repeated proof requests do not hash the whole VIP list again', async () => {
   const h = createHarness();
   const members = Array.from({ length: 200 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`);

@@ -29,8 +29,8 @@ export function createEventService({ store, chain, ipfs, now }) {
     return trees.get(root);
   }
 
-  /** The stored list whose root is on chain, if any. A newer upload may still wait for its transaction. */
-  const publishedList = (stored, event) => [stored, stored?.published].find((list) => list?.root === event.vipRoot);
+  /** The latest upload, followed by the earlier ones that were kept. */
+  const uploads = (stored) => (stored ? [stored, ...(stored.earlier ?? [])] : []);
 
   return {
     async list() {
@@ -74,10 +74,13 @@ export function createEventService({ store, chain, ipfs, now }) {
       const addresses = valid.addressList(body?.addresses);
       const { id, event } = await ownEvent(rawId, session);
       const { root, size } = vipTree(id, addresses);
-      // Buyers need the list that is on chain until the new root replaces it there.
-      const current = publishedList(await store.getVipList(id), event);
-      const published = current ? { root: current.root, addresses: current.addresses } : null;
-      await store.putVipList(id, { root, addresses, published });
+      // Until the new root is on chain, buyers need the list that is there now, or the last upload if its
+      // transaction is still on its way.
+      const earlier = uploads(await store.getVipList(id))
+        .filter((list) => list.root !== root)
+        .filter((list, i) => i === 0 || list.root === event.vipRoot)
+        .map((list) => ({ root: list.root, addresses: list.addresses }));
+      await store.putVipList(id, { root, addresses, earlier });
       return { root, size };
     },
 
@@ -86,7 +89,7 @@ export function createEventService({ store, chain, ipfs, now }) {
       const id = valid.id(rawId, 'event id');
       const [stored, event] = await Promise.all([store.getVipList(id), chain.readEvent(id)]);
       if (!event) throw new HttpError(404, 'event_not_found', 'There is no such event on chain.');
-      const published = publishedList(stored, event);
+      const published = uploads(stored).find((list) => list.root === event.vipRoot);
       const list = published ?? stored;
       const proof = list && cachedTree(id, list).proofFor(session.address);
       if (!proof) throw new HttpError(403, 'not_on_list', 'This wallet is not on the VIP list for this event.');
