@@ -2,16 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { wasMined } from '../src/confirmation.js';
 
-const failing = (code) => ({ wait: async () => { throw Object.assign(new Error(code), { code }); } });
+const quick = { waitMs: 60, pollMs: 5 };
+const down = () => Promise.reject(Object.assign(new Error('node is down'), { code: 'SERVER_ERROR' }));
+/** Answers with each of `answers` in turn, then keeps repeating the last one. */
+const node = (...answers) => () => (answers.length > 1 ? answers.shift() : answers[0])();
 
-test('a mined transaction is confirmed', async () => {
-  assert.equal(await wasMined({ wait: async () => ({ status: 1 }) }), true);
+test('a mined transaction is confirmed, also after failed requests', async () => {
+  const mined = async () => ({ status: 1 });
+  assert.equal(await wasMined(mined, quick), true);
+  assert.equal(await wasMined(node(down, async () => null, down, mined), quick), true);
 });
 
-test('only a revert means that a submitted transaction failed', async () => {
-  await assert.rejects(wasMined(failing('CALL_EXCEPTION')), { code: 'CALL_EXCEPTION' });
-  // The transaction is already with the network, so losing contact says nothing about its fate.
-  for (const code of ['TIMEOUT', 'SERVER_ERROR', 'NETWORK_ERROR', 'TRANSACTION_REPLACED']) {
-    assert.equal(await wasMined(failing(code)), false, code);
-  }
+test('a transaction that is not seen in time is neither confirmed nor failed', async () => {
+  assert.equal(await wasMined(async () => null, quick), false);
+  const started = Date.now();
+  assert.equal(await wasMined(down, quick), false);
+  assert.ok(Date.now() - started >= 40, 'one failed request must not end the wait');
+});
+
+test('a revert is a failure', async () => {
+  await assert.rejects(wasMined(node(async () => null, async () => ({ status: 0 })), quick), /reverted/);
 });

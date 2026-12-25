@@ -101,7 +101,7 @@ export async function createChain({ rpcUrl, chainId, contractAddress, scannerPri
     /** Submit a check-in. `confirmed` is false if it is not known to be mined; reverts throw. */
     async checkIn(tokenId, holder) {
       const transaction = await submit(() => contract.checkIn(tokenId, holder));
-      return { hash: transaction.hash, confirmed: await wasMined(transaction) };
+      return { hash: transaction.hash, confirmed: await wasMined(() => provider.getTransactionReceipt(transaction.hash)) };
     },
   };
 }
