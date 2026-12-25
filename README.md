@@ -104,7 +104,7 @@ The frontend tests cover helper functions, the demo, and the contract client aga
 ## Limits
 
 - Wallet limits stop one wallet from buying too many tickets, not one person with many wallets.
-- The door depends on the backend and an RPC node. If either is down, an organiser or staff wallet can still call `checkIn` directly.
+- The door depends on the backend and an RPC node. If the server is down, an organiser or staff wallet can still call `checkIn(tokenId, holder)` directly. **That call names no event, so check two things first:** `ticketInfo(tokenId).eventId` must be your event number, and `holder` must be the wallet of the person in front of you. The reasons are in [docs/security.md](docs/security.md#door-codes).
 - Door codes need a wallet that signs with a private key. Contract wallets (EIP-1271) can buy and refund but cannot make door codes.
 - Refunds go to the current holder at the original price. Resale prices are not tracked.
 - An event cannot be rescheduled, only cancelled and created again.

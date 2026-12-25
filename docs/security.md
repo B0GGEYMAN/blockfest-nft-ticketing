@@ -25,6 +25,9 @@ The code contains an EIP-712 message with event, ticket, holder, a random nonce 
 - **Screenshot or copied code:** it expires after 60 seconds by default and works once. A copy scanned before the original still gets in, and the original is then refused. This is the remaining risk, so staff should scan from the guest's own screen.
 - **Changed code:** any change breaks the signature. The server also compares the message with the nonce it issued.
 - **Copy of the event:** another organiser can create a free event with the same name and make your staff and the relay its scanners, because `setScanner` asks nobody for consent. The door is therefore opened for one event number, and the server refuses codes for any other. Staff should open the link their own organiser gave them and compare the event number and organiser address on the page.
+- **Checking in without the server:** organisers and staff can call `checkIn(tokenId, holder)` on the contract themselves. That call names no event, and the contract accepts it for every event that made the wallet a scanner, a copy of yours included. Before each call:
+  1. Read `ticketInfo(tokenId)` and compare its `eventId` with your event number. Refuse the ticket if they differ.
+  2. Compare `holder` with the wallet that the person in front of you opens on their own phone. Nobody checks a signature here, so a picture of an address proves nothing.
 - **Two scanners at once:** the nonce is consumed atomically, each ticket has a lock, and the contract refuses a second check-in.
 - **Guessing or flooding:** nonces are 32 random bytes, and requests are limited to 240 a minute per IP address. Signed-in scanning is counted per wallet instead, so guests on the venue's Wi-Fi cannot use up the requests of the door staff. Signing in still counts per IP address (20 a minute). Staff should sign in with a first scan before the doors open, and again on mobile data if somebody blocks the Wi-Fi: a session lasts 2 hours.
 
