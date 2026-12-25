@@ -5,17 +5,18 @@ import { checkRefund, maxPrice } from '../src/lib/tickets.js';
 
 const SHOWN = 20_000_000_000_000_000n; // 0.02 ETH
 
-test('a buyer accepts at most 3% more than the current price', () => {
+test('a buyer never sends more than 3% over the price on the page', () => {
   assert.equal(maxPrice(SHOWN, SHOWN), 20_600_000_000_000_000n);
+  assert.equal(maxPrice(20_300_000_000_000_000n, SHOWN), 20_600_000_000_000_000n, 'the 3% is not added a second time');
+  assert.equal(maxPrice(20_600_000_000_000_000n, SHOWN), 20_600_000_000_000_000n);
+  assert.equal(maxPrice(10n ** 16n, SHOWN), 10_300_000_000_000_000n, 'a lower price needs less');
   assert.equal(maxPrice(0n, 0n), 0n);
   // Above Number.MAX_SAFE_INTEGER, where floating point would lose wei.
-  assert.equal(maxPrice(10n ** 20n + 1n, 10n ** 20n), 103n * 10n ** 18n + 1n);
+  assert.equal(maxPrice(10n ** 20n + 1n, 10n ** 20n + 1n), 103n * 10n ** 18n + 1n);
 });
 
 test('a purchase stops if the price has left the page behind', () => {
-  assert.equal(maxPrice(20_600_000_000_000_000n, SHOWN), 21_218_000_000_000_000n);
   assert.throws(() => maxPrice(20_600_000_000_000_001n, SHOWN), (error) => error instanceof AppError && /0\.02061 ETH/.test(error.message));
-  assert.equal(maxPrice(10n ** 16n, SHOWN), 10_300_000_000_000_000n, 'a lower price is always fine');
 });
 
 test('a return stops if the refund is less than the buyer agreed to', () => {

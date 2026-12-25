@@ -27,12 +27,12 @@ export function saleBlock(event, tier) {
 // Room for the price to move before the purchase is mined. The contract returns what is not used.
 const withSlippage = (price) => (price * 103n) / 100n;
 
-/** The most to pay at a fresh quote. Throws if that is no longer the price the buyer saw on the page. */
+/** The most to send for a ticket: never above the price on the page plus 3%. Throws if a fresh quote is. */
 export function maxPrice(quoted, shown) {
   if (quoted > withSlippage(shown)) {
     throw new AppError(`The price rose to ${formatEth(quoted)} while this page was open. Check the new price and buy again.`);
   }
-  return withSlippage(quoted);
+  return withSlippage(quoted < shown ? quoted : shown);
 }
 
 /** Returning a ticket has no minimum on chain, so check that the refund has not dropped since the page loaded. */
