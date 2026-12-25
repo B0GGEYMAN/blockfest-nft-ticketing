@@ -10,6 +10,10 @@ import { TIERS, maxPrice } from './tickets.js';
 
 const GROUP = 50; // events or tickets read at a time, so that a long list does not flood the node
 
+// Answers of the server that say nothing about the guest: another scan is running, or the organiser still has to
+// authorise this wallet or the server.
+const NOT_THE_GUEST = ['in_progress', 'not_scanner', 'relay_not_authorised'];
+
 /** Text from the chain can be any bytes, and ethers throws on access if they are not valid. Null in that case. */
 const textOf = (read) => {
   try {
@@ -244,7 +248,7 @@ export function createLiveClient() {
         return await signedRequest(await signer(), 'POST', '/api/checkin/verify', { eventId, code });
       } catch (error) {
         // Without a code, the answer did not come from our server: a venue's Wi-Fi can send its login page instead.
-        const refused = error.status < 500 && error.code && ![401, 429].includes(error.status) && error.code !== 'in_progress';
+        const refused = error.status < 500 && error.code && ![401, 429].includes(error.status) && !NOT_THE_GUEST.includes(error.code);
         if (!refused) throw error;
         return { status: 'refused', message: error.message };
       }

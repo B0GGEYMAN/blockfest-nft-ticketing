@@ -256,6 +256,8 @@ test('only an answer about the guest is a refusal', async (t) => {
     'chain error': failure(502, 'chain_rejected'),
     'signed out': failure(401, 'sign_in_required'),
     'another scan is running': failure(409, 'in_progress'),
+    'staff not authorised': failure(403, 'not_scanner'),
+    'server not authorised': failure(409, 'relay_not_authorised'),
     'no answer': () => Promise.reject(new TypeError('fetch failed')),
     'portal, 200': () => new Response('<html>Log in</html>'),
     'portal, 403': () => new Response('<html>Log in</html>', { status: 403 }),
