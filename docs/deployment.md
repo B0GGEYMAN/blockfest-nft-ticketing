@@ -43,10 +43,11 @@ cast send <address> "grantRole(bytes32,address)" "$(cast keccak ORGANISER_ROLE)"
 
 1. Create a relay account and send it a little Sepolia ETH for gas: `cast wallet new`.
 2. Copy `backend/.env.example` to `backend/.env` and fill it in. On a hosting platform, set the same names as secrets.
+   - `HOST`: set `0.0.0.0`. The default, `127.0.0.1`, accepts connections from the same machine only, which is right for development and behind a proxy on the same machine.
    - `CORS_ORIGINS`: the exact origin of the frontend. The first entry appears in the sign-in message.
    - `TRUST_PROXY`: the number of proxies in front of the server, often `1`. If this is wrong, rate limits apply to the proxy or can be dodged.
    - `PINATA_JWT`: a key that may only pin JSON.
-3. `npm install --omit=dev && npm start`
+3. `npm ci --omit=dev && npm start`
 
 The server exits at startup with a list of problems if the configuration is wrong or there is no contract at the address.
 
@@ -68,7 +69,7 @@ The default memory store loses VIP lists on every restart, so use Firestore for 
 Copy `frontend/.env.example` to `frontend/.env`, set `VITE_CONTRACT_ADDRESS` and `VITE_API_URL`, then:
 
 ```sh
-npm install
+npm ci
 npm run build
 ```
 

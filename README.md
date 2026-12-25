@@ -35,7 +35,7 @@ You need Node.js 22.9 or later. The contract also needs [Foundry](https://book.g
 
 ```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -69,7 +69,7 @@ Open http://localhost:5173/?demo.
    ```
 
    ```sh
-   cd backend && npm install && npm run dev
+   cd backend && npm ci && npm run dev
    ```
 
 4. Start the frontend. Copy `frontend/.env.example` to `frontend/.env` and set:
@@ -81,7 +81,7 @@ Open http://localhost:5173/?demo.
    ```
 
    ```sh
-   cd frontend && npm install && npm run dev
+   cd frontend && npm ci && npm run dev
    ```
 
 5. Import account 0 into your browser wallet, open http://localhost:5173 and create an event on the Organise page. Without a Pinata key, fill in the metadata address with any `ipfs://` URI. To try the door, set the start within the next 12 hours and authorise the door server for the event.

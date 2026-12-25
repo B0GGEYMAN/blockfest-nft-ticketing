@@ -169,8 +169,13 @@ test('configuration errors are reported together and never echo secrets', () => 
     for (const name of ['IPFS_GATEWAY', 'CORS_ORIGINS', 'SESSION_SECRET', 'RPC_URL', 'CONTRACT_ADDRESS', 'SCANNER_PRIVATE_KEY']) assert.match(error.message, new RegExp(name));
     return !error.message.includes('hunter2');
   });
-  const config = loadConfig({ SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` });
-  assert.equal(config.chainId, 11_155_111);
+});
+
+test('the server is reachable from this machine only, unless HOST says otherwise', () => {
+  const env = { SESSION_SECRET: 'x'.repeat(32), RPC_URL: 'https://rpc.example', CONTRACT_ADDRESS: ALICE, SCANNER_PRIVATE_KEY: `0x${'1'.repeat(64)}` };
+  assert.equal(loadConfig(env).host, '127.0.0.1');
+  assert.equal(loadConfig({ ...env, HOST: '0.0.0.0' }).host, '0.0.0.0');
+  assert.equal(loadConfig(env).chainId, 11_155_111);
 });
 
 test('unexpected errors do not leak details', () => {

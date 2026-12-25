@@ -13,6 +13,8 @@ contracts/broadcast/
 .env.*
 !.env.example
 *service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
 
 *.log
 .DS_Store
